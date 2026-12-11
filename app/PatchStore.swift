@@ -44,6 +44,11 @@ enum PatchStore {
     static let supportedBuild = "26.3.0.39832"
     static let winePath = "Contents/SharedSupport/CrossOver/bin/wine"
     static let wineModules = "Contents/SharedSupport/CrossOver/lib/wine/"
+    static let builtInPatchID = "rosetta-register-nop"
+    static let menuEntry = "StartMenu/Silver Palace (DetectiveWine)"
+    static let shortcutName = "Silver Palace (DetectiveWine)"
+    static let scriptName = ".detectivewine-silver-palace.sh"
+    static let scriptHeader = "#!/bin/sh\n# Managed by DetectiveWine.\n"
 
     static func application(_ name: String) -> URL? {
         applications.map { $0.appendingPathComponent(name) }.first { fm.fileExists(atPath: $0.path) }
@@ -165,10 +170,11 @@ enum PatchStore {
         }
     }
 
-    static func run(_ executable: String, _ arguments: [String]) throws {
+    static func run(_ executable: String, _ arguments: [String], environment: [String: String]? = nil) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
+        process.environment = environment
         let output = Pipe()
         process.standardError = output
         try process.run()
@@ -217,20 +223,70 @@ enum PatchStore {
         }
     }
 
-    static func launch(_ bottle: Bottle, runtime: URL) throws {
-        guard bottle.hasGame else { throw PatchError("The Silver Palace launcher was not found.") }
-        let process = Process()
-        process.executableURL = runtime.appendingPathComponent(winePath)
-        process.arguments = ["--bottle", bottle.name, "--no-update",
-                             "--workdir", #"C:\Program Files\SilverPalaceLauncherGlobal"#,
-                             "--cx-app", #"C:\Program Files\SilverPalaceLauncherGlobal\Launcher.exe"#]
+    static func launcherScript(for bottle: Bottle, runtime: URL) -> String {
+        func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let arguments = [runtime.appendingPathComponent(winePath).path, "--bottle", bottle.name, "--no-update",
+                         "--workdir", #"C:\Program Files\SilverPalaceLauncherGlobal"#,
+                         "--cx-app", #"C:\Program Files\SilverPalaceLauncherGlobal\Launcher.exe"#]
+        let root = quote(bottle.folder.deletingLastPathComponent().path)
+        return scriptHeader +
+            "unset CX_INITIALIZED CX_BOTTLE CX_BOTTLE_LOCKED CX_ROOT WINEPREFIX WINELOADER WINEDLLPATH WINESERVER\n" +
+            "export CX_BOTTLE_PATH=\(root)\n" +
+            "exec " + arguments.map(quote).joined(separator: " ") + "\n"
+    }
+
+    static func managedScript(in bottle: Bottle) -> String? {
+        let script = bottle.folder.appendingPathComponent(scriptName)
+        guard let values = try? script.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let text = try? String(contentsOf: script, encoding: .utf8), text.hasPrefix(scriptHeader) else { return nil }
+        return text
+    }
+
+    static func registered(in bottle: Bottle) -> Bool {
+        let menu = bottle.folder.appendingPathComponent("desktopdata/cxmenu/cxmenu_macosx.plist")
+        guard let text = try? String(contentsOf: menu, encoding: .utf8) else { return false }
+        return text.contains("<string>\(menuEntry)</string>") && text.contains(scriptName)
+    }
+
+    static func menu(_ bottle: Bottle, _ arguments: [String]) throws {
+        guard let stock = crossover else { throw PatchError("CrossOver was not found.") }
         var environment = ProcessInfo.processInfo.environment
         environment["CX_BOTTLE_PATH"] = bottle.folder.deletingLastPathComponent().path
-        process.environment = environment
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            throw PatchError("The launcher exited with code \(process.terminationStatus).")
+        let tool = stock.appendingPathComponent("Contents/SharedSupport/CrossOver/bin/cxmenu")
+        try run(tool.path, ["--bottle", bottle.name] + arguments, environment: environment)
+    }
+
+    static func install(_ packages: [PatchPackage], in bottle: Bottle) throws {
+        guard bottle.hasGame else { throw PatchError("The Silver Palace launcher was not found.") }
+        let script = bottle.folder.appendingPathComponent(scriptName)
+        let previous = managedScript(in: bottle)
+        if (try? script.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true ||
+            (fm.fileExists(atPath: script.path) && previous == nil) {
+            throw PatchError("The DetectiveWine launcher path is already in use.")
         }
+        try prepare(packages)
+        let runtime = try runtime(for: packages)
+        let launcher = launcherScript(for: bottle, runtime: runtime)
+        try launcher.write(to: script, atomically: true, encoding: .utf8)
+        do {
+            try menu(bottle, ["--create", menuEntry, "--description", shortcutName,
+                              "--type", "raw", "--command", #"/bin/sh "${WINEPREFIX}/.detectivewine-silver-palace.sh""#, "--install"])
+            guard registered(in: bottle) else { throw PatchError("CrossOver did not register the DetectiveWine shortcut.") }
+        } catch {
+            if let previous {
+                try previous.write(to: script, atomically: true, encoding: .utf8)
+            } else {
+                try? remove(from: bottle)
+            }
+            throw error
+        }
+    }
+
+    static func remove(from bottle: Bottle) throws {
+        guard managedScript(in: bottle) != nil else { return }
+        try menu(bottle, ["--uninstall", "--uninstall-filter", menuEntry])
+        try menu(bottle, ["--delete", "--delete-filter", menuEntry])
+        try fm.removeItem(at: bottle.folder.appendingPathComponent(scriptName))
     }
 }
