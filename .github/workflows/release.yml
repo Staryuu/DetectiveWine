@@ -1,0 +1,79 @@
+name: Release DetectiveWine
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in Changelog.md, for example 0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: detectivewine-release
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Prepare release notes
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${INPUT_VERSION#v}"
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Use a version such as 0.1.0 or v0.1.0."
+            exit 1
+          fi
+          if git ls-remote --exit-code origin "refs/tags/v$version" >/dev/null; then
+            echo "::error::Tag v$version already exists."
+            exit 1
+          elif [[ $? -ne 2 ]]; then
+            exit 1
+          fi
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v heading="## [$version]" '
+            { sub(/\r$/, "") }
+            /^## / {
+              if (found) exit
+              if ($0 == heading || index($0, heading " - ") == 1) found = 1
+              next
+            }
+            found { print }
+          ' Changelog.md > "$notes"
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error::Add release notes under ## [$version] in Changelog.md."
+            exit 1
+          fi
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install build dependencies
+        run: |
+          if ! arch -x86_64 /usr/bin/true; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          brew install bison mingw-w64
+
+      - name: Build release assets
+        run: |
+          DETECTIVEWINE_VERSION="$RELEASE_VERSION" bash scripts/build-wine.sh
+          app=build/dist/DetectiveWine.app
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$RELEASE_VERSION"
+          codesign --verify --strict "$app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/DetectiveWine-$RELEASE_VERSION-macos-arm64.zip"
+          tar -czf "$RUNNER_TEMP/DetectiveWine-$RELEASE_VERSION-wine-source.tar.gz" -C build sources/wine
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$RELEASE_VERSION" \
+            "$RUNNER_TEMP/DetectiveWine-$RELEASE_VERSION-macos-arm64.zip" \
+            "$RUNNER_TEMP/DetectiveWine-$RELEASE_VERSION-wine-source.tar.gz" \
+            --target "$GITHUB_SHA" \
+            --title "DetectiveWine v$RELEASE_VERSION" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
