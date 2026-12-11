@@ -66,7 +66,7 @@ struct PatchWindow: View {
                     Text("DetectiveWine").font(.largeTitle.bold())
                     HStack(spacing: 12) {
                         Text("Patch for Silver Palace").font(.title3).foregroundStyle(.secondary)
-                        Link("Based on Endfield FineWine research", destination: URL(string: "https://github.com/stoicswe/Endfield_FineWine")!)
+                        Link("Endfield FineWine reference", destination: URL(string: "https://github.com/stoicswe/Endfield_FineWine")!)
                             .font(.caption)
                     }
                 }

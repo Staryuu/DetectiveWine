@@ -4,8 +4,6 @@
 
 **DetectiveWine does not bypass, disable, or modify Silver Palace's anti-cheat.** The bundled patch adapts Wine's handling of a valid x86 instruction that Rosetta incorrectly reports as illegal. Silver Palace still starts through its official launcher, including its normal ACE initialization.
 
-Based on the Rosetta compatibility research in [Endfield FineWine](https://github.com/stoicswe/Endfield_FineWine). DetectiveWine has no FineWine dependency and builds its own Silver Palace patch from [CodeWeavers’ published CrossOver sources](https://www.codeweavers.com/crossover/source).
-
 ## Run Silver Palace
 
 1. Open `build/dist/DetectiveWine.app`, then select the bottle that already contains Silver Palace. Choose **Steam** for the installation tested here.
@@ -57,3 +55,8 @@ bash scripts/package-app.sh /path/to/ntdll.so
 ## Test status
 
 The bundled patch previously opened the official launcher and reached the Silver Palace client on this Mac. The client also downloaded and installed its startup hotfix. Full gameplay has not been verified.
+
+## Credits
+
+- **stoicswe and the Endfield FineWine contributors** documented the Rosetta instruction fault that served as a reference for DetectiveWine. [Endfield FineWine](https://github.com/stoicswe/Endfield_FineWine)
+- **The Wine project and CodeWeavers** developed the compatibility runtime and published the CrossOver source used to build the Wine patch. [Wine](https://www.winehq.org/) · [CrossOver source code](https://www.codeweavers.com/crossover/source)
