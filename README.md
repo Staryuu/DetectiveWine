@@ -48,10 +48,6 @@ DetectiveWine uses the selected bottle directly. Bottles with the same patch con
 
 Close the bottle’s apps, select its bottle in DetectiveWine, and click **Remove Patch** to restore the previous Wine configuration.
 
-## Graphics
-
-On an M3 Pro using D3DMetal, Silver Palace offered the **Ultra Graphics** preset with the default GPU identity. The official launcher may still show **System Configuration Notice**. If an older DetectiveWine build applied a GPU override, close the bottle’s apps and click **Update Patch** to remove it.
-
 ## Preview
 
 Silver Palace **1.0.0.17** on Apple Silicon after the in-game pre-download.
