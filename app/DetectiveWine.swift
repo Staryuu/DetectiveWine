@@ -81,34 +81,28 @@ struct PatchWindow: View {
                     .font(.callout)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if let bottle {
-                    Text(bottle.name).font(.title2.bold())
-                    Text(bottle.folder.path).font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle).help(bottle.folder.path)
-                    if model.patchIsCurrent {
-                        Text("Open Silver Palace from this bottle using its original shortcut.")
-                    } else if !bottle.hasGame {
-                        Text("Install Silver Palace in this bottle through CrossOver first.").foregroundStyle(.secondary)
-                    }
+                if let bottle, !bottle.hasGame {
+                    Text("Install Silver Palace in this bottle through CrossOver first.").foregroundStyle(.secondary)
                 }
-                DisclosureGroup("Additional Patch Packages") {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(optionalPackages) { package in
-                                Toggle(package.manifest.name, isOn: Binding(
-                                    get: { model.selectedPatches.contains(package.id) },
-                                    set: { value in
-                                        if value { model.selectedPatches.insert(package.id) } else { model.selectedPatches.remove(package.id) }
-                                        savedSelection = model.selectedPatches.sorted().joined(separator: ",")
-                                        checkPatch()
-                                    }
-                                ))
+                if !optionalPackages.isEmpty {
+                    DisclosureGroup("Installed Patch Packages") {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(optionalPackages) { package in
+                                    Toggle(package.manifest.name, isOn: Binding(
+                                        get: { model.selectedPatches.contains(package.id) },
+                                        set: { value in
+                                            if value { model.selectedPatches.insert(package.id) } else { model.selectedPatches.remove(package.id) }
+                                            savedSelection = model.selectedPatches.sorted().joined(separator: ",")
+                                            checkPatch()
+                                        }
+                                    ))
+                                }
                             }
-                            Button("Import Package…", systemImage: "plus") { importPackage() }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxHeight: 105)
                     }
-                    .frame(maxHeight: 105)
                 }
                 Spacer(minLength: 0)
                 HStack {
@@ -170,9 +164,10 @@ struct PatchWindow: View {
         }
         let configuration = PatchStore.managedConfiguration(in: bottle)
         let hasLegacyShortcut = PatchStore.managedScript(in: bottle) != nil
-        model.hasPatch = configuration != nil || hasLegacyShortcut
+        let hasLegacyGraphicsProfile = PatchStore.hasLegacyGraphicsProfile(in: bottle)
+        model.hasPatch = configuration != nil || hasLegacyShortcut || hasLegacyGraphicsProfile
         let selected = enabled
-        model.patchIsCurrent = !hasLegacyShortcut && ((try? PatchStore.runtime(for: selected)).map {
+        model.patchIsCurrent = !hasLegacyShortcut && !hasLegacyGraphicsProfile && ((try? PatchStore.runtime(for: selected)).map {
             configuration == PatchStore.runtimeConfiguration($0) && PatchStore.patched($0, packages: selected)
         } ?? false)
     }
@@ -197,20 +192,12 @@ struct PatchWindow: View {
         model.selectedBottle = folder
     }
 
-    func importPackage() {
-        guard let folder = pickFolder("Choose a patch package folder containing manifest.json.") else { return }
-        do {
-            let package = try PatchStore.importPackage(folder)
-            model.selectedPatches.insert(package.id)
-            savedSelection = model.selectedPatches.sorted().joined(separator: ",")
-            refresh()
-        } catch { fail(error) }
-    }
-
     func install() {
         guard let bottle else { return }
         let selectedPackages = enabled
-        perform("Installing patch…") { try PatchStore.install(selectedPackages, in: bottle) }
+        perform("Installing patch…") {
+            try PatchStore.install(selectedPackages, in: bottle)
+        }
     }
 
     func remove() {
