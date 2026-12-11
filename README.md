@@ -28,9 +28,6 @@ open build/dist/DetectiveWine.app
 
 To rebuild just the app with an existing signed Wine module, run `bash scripts/package-app.sh /path/to/ntdll.so`.
 
-## Release
-
-Add a `## [X.Y.Z]` section with the release notes to [Changelog.md](Changelog.md) and push it to GitHub. Open **Actions → Release DetectiveWine → Run workflow** and enter `X.Y.Z`. The workflow publishes tag `vX.Y.Z` with that section as the release notes, a macOS app ZIP, and the patched Wine sources.
 
 ## Install and run
 
