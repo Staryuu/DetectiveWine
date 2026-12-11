@@ -52,6 +52,8 @@ enum PatchStore {
     static let configMarker = "; DetectiveWine runtime"
     static let configPattern = try! NSRegularExpression(pattern: #"\r?\n(?:\[Wine\]\r?\n)?; DetectiveWine runtime\r?\n"BinPath" = "[^"\r\n]+"\r?\n"LibPath" = "[^"\r\n]+"\r?\n"DllPath" = "<undef>"\r?\n; End DetectiveWine runtime\r?\n"#)
     static let wineSection = try! NSRegularExpression(pattern: #"(?ims)^[\t ]*\[Wine\][\t ]*(?:;[^\r\n]*)?(?:\r?\n|\z).*?(?=^[\t ]*\[|\z)"#)
+    static let graphicsMarker = "; DetectiveWine graphics profile"
+    static let graphicsPattern = try! NSRegularExpression(pattern: #"\r?\n(?:\[EnvironmentVariables\]\r?\n)?; DetectiveWine graphics profile\r?\n"D3DM_DEVICE_DESCRIPTION" = "AMD Radeon RX 6600"\r?\n"D3DM_DEVICE_ID" = "0x73ff"\r?\n"D3DM_VENDOR_ID" = "0x1002"\r?\n; End DetectiveWine graphics profile\r?\n"#)
 
     static func application(_ name: String) -> URL? {
         applications.map { $0.appendingPathComponent(name) }.first { fm.fileExists(atPath: $0.path) }
@@ -118,28 +120,6 @@ enum PatchStore {
             throw PatchError("The checksum for \(item.file) does not match.")
         }
         return data
-    }
-
-    static func importPackage(_ folder: URL) throws -> PatchPackage {
-        let package = try read(folder)
-        guard package.manifest.crossoverBuild == supportedBuild else {
-            throw PatchError("This package targets a different CrossOver build.")
-        }
-        let target = imports.appendingPathComponent(package.id)
-        guard !fm.fileExists(atPath: target.path), !fm.fileExists(atPath: bundled.appendingPathComponent(package.id).path) else {
-            throw PatchError("Package ID \(package.id) is already installed.")
-        }
-        try fm.createDirectory(at: imports, withIntermediateDirectories: true)
-        let stage = imports.appendingPathComponent(".\(UUID().uuidString)")
-        try fm.createDirectory(at: stage, withIntermediateDirectories: false)
-        defer { try? fm.removeItem(at: stage) }
-        try fm.copyItem(at: folder.appendingPathComponent("manifest.json"), to: stage.appendingPathComponent("manifest.json"))
-        for item in package.manifest.modules {
-            try moduleData(item, in: folder).write(to: stage.appendingPathComponent(item.file))
-        }
-        _ = try read(stage)
-        try fm.moveItem(at: stage, to: target)
-        return try read(target)
     }
 
     static func packages() -> [PatchPackage] {
@@ -242,6 +222,10 @@ enum PatchStore {
             .replacingOccurrences(of: "\n[Wine]\n", with: "\n")
     }
 
+    static func hasLegacyGraphicsProfile(in bottle: Bottle) -> Bool {
+        (try? String(contentsOf: bottle.configuration, encoding: .utf8))?.contains(graphicsMarker) == true
+    }
+
     static func setRuntimeConfiguration(_ block: String, in bottle: Bottle) throws {
         let file = bottle.configuration
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
@@ -250,7 +234,8 @@ enum PatchStore {
         }
         let original = try String(contentsOf: file, encoding: .utf8)
         var updated = configPattern.stringByReplacingMatches(in: original, range: NSRange(original.startIndex..., in: original), withTemplate: "")
-        guard !updated.contains(configMarker) else {
+        updated = graphicsPattern.stringByReplacingMatches(in: updated, range: NSRange(updated.startIndex..., in: updated), withTemplate: "")
+        guard !updated.contains(configMarker), !updated.contains(graphicsMarker) else {
             throw PatchError("The DetectiveWine settings in the bottle configuration were edited.")
         }
         if !block.isEmpty {

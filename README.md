@@ -5,6 +5,12 @@ Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Ma
 > [!WARNING]
 > **Experimental build.** The Silver Palace client reached the title screen and completed the in-game pre-download. Gameplay has not been tested ahead of the December 14, 2026 global launch. [Official launch announcement](https://www.youtube.com/watch?v=oreTsIkfwq0)
 
+## Features
+
+- Rosetta startup crash fix
+- Original Silver Palace shortcut support
+- Per-bottle patch installation, updates, and removal
+
 ## Disclaimer
 
 > [!IMPORTANT]
@@ -42,32 +48,15 @@ DetectiveWine uses the selected bottle directly. Bottles with the same patch con
 
 Close the bottle’s apps, select its bottle in DetectiveWine, and click **Remove Patch** to restore the previous Wine configuration.
 
+## Graphics
+
+On an M3 Pro using D3DMetal, Silver Palace offered the **Ultra Graphics** preset with the default GPU identity. The official launcher may still show **System Configuration Notice**. If an older DetectiveWine build applied a GPU override, close the bottle’s apps and click **Update Patch** to remove it.
+
 ## Preview
 
 Silver Palace **1.0.0.17** on Apple Silicon after the in-game pre-download.
 
 ![Silver Palace title screen with the Click to Start prompt](docs/images/silver-palace-title-screen.png)
-
-## Additional patch packages
-
-Open **Additional Patch Packages**, then use **Import Package…** to select a folder containing a `manifest.json` and the files it lists. Use patches from trusted sources, since Wine loads these modules with your account's permissions. Sign Mach-O `.so` files before computing their SHA-256 checksums.
-
-```json
-{
-  "id": "example-wine-update",
-  "name": "Example Wine Update",
-  "crossoverBuild": "26.3.0.39832",
-  "modules": [
-    {
-      "file": "example.dll",
-      "destination": "Contents/SharedSupport/CrossOver/lib/wine/x86_64-windows/example.dll",
-      "sha256": "<64 hex characters from shasum -a 256>"
-    }
-  ]
-}
-```
-
-Select your packages and click **Update Patch**. If two packages replace the same module, merge the changes in the Wine source and build that module once.
 
 ## Contributing
 
