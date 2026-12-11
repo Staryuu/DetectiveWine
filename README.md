@@ -28,6 +28,10 @@ open build/dist/DetectiveWine.app
 
 To rebuild just the app with an existing signed Wine module, run `bash scripts/package-app.sh /path/to/ntdll.so`.
 
+## Release
+
+Add a `## [X.Y.Z]` section with the release notes to [Changelog.md](Changelog.md) and push it to GitHub. Open **Actions → Release DetectiveWine → Run workflow** and enter `X.Y.Z`. The workflow publishes tag `vX.Y.Z` with that section as the release notes, a macOS app ZIP, and the patched Wine sources.
+
 ## Install and run
 
 1. Open **DetectiveWine** and select the CrossOver bottle where Silver Palace is installed.
@@ -74,9 +78,11 @@ For compatibility reports, include the Mac model, macOS and CrossOver versions, 
 
 ## Credits
 
-- **stoicswe and the Endfield FineWine contributors** documented the Rosetta instruction fault that served as a reference for DetectiveWine. [Endfield FineWine](https://github.com/stoicswe/Endfield_FineWine)
-- **The Wine project and CodeWeavers** developed the compatibility runtime and published the CrossOver source used to build the Wine patch. [Wine](https://www.winehq.org/) · [CrossOver source code](https://www.codeweavers.com/crossover/source)
+- Rosetta research by stoicswe and the [Endfield FineWine contributors](https://github.com/stoicswe/Endfield_FineWine).
+- Wine runtime and [CrossOver source](https://www.codeweavers.com/crossover/source) by Wine and CodeWeavers.
 
 ## License
 
-The Wine source patch is covered by the [GNU LGPL](patches/COPYING.LIB).
+- DetectiveWine code and documentation use the [MIT license](LICENSE).
+- The Wine module and patches use the [GNU LGPL v2.1 or later](patches/COPYING.LIB).
+- Other resources retain their own terms. See [third-party notices](THIRD_PARTY_NOTICES.md).

@@ -21,6 +21,10 @@ xcrun swiftc -module-cache-path "$root/build/module-cache" -O -target arm64-appl
     "$root/app/DetectiveWine.swift" "$root/app/PatchStore.swift" \
     -o "$built_app/Contents/MacOS/DetectiveWine"
 cp "$root/app/Info.plist" "$built_app/Contents/Info.plist"
+if [[ -n "${DETECTIVEWINE_VERSION:-}" ]]; then
+    plutil -replace CFBundleShortVersionString -string "$DETECTIVEWINE_VERSION" "$built_app/Contents/Info.plist"
+fi
+cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$root/patches/COPYING.LIB" "$built_app/Contents/Resources/"
 cp "$module" "$patch/ntdll.so"
 printf '{
   "id": "rosetta-register-nop",
