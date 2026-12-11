@@ -69,11 +69,7 @@ struct PatchWindow: View {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("DetectiveWine").font(.largeTitle.bold())
-                    HStack(spacing: 12) {
-                        Text("Patch for Silver Palace").font(.title3).foregroundStyle(.secondary)
-                        Link("Endfield FineWine reference", destination: URL(string: "https://github.com/stoicswe/Endfield_FineWine")!)
-                            .font(.caption)
-                    }
+                    Text("Patch for Silver Palace").font(.title3).foregroundStyle(.secondary)
                 }
                 GroupBox {
                     VStack(alignment: .leading, spacing: 7) {
@@ -89,8 +85,8 @@ struct PatchWindow: View {
                     Text(bottle.name).font(.title2.bold())
                     Text(bottle.folder.path).font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle).help(bottle.folder.path)
-                    if model.hasPatch {
-                        Text("In CrossOver, open \(PatchStore.shortcutName) from this bottle.")
+                    if model.patchIsCurrent {
+                        Text("Open Silver Palace from this bottle using its original shortcut.")
                     } else if !bottle.hasGame {
                         Text("Install Silver Palace in this bottle through CrossOver first.").foregroundStyle(.secondary)
                     }
@@ -124,7 +120,7 @@ struct PatchWindow: View {
                     Button("Remove Patch…", role: .destructive) { model.showRemoveConfirmation = true }
                         .disabled(!model.hasPatch)
                     Button("Open CrossOver") { openCrossOver() }
-                        .disabled(!model.hasPatch)
+                        .disabled(!model.patchIsCurrent)
                     Button(model.hasPatch ? "Update Patch" : "Install Patch") { install() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.patchIsCurrent || bottle?.hasGame != true ||
@@ -142,7 +138,7 @@ struct PatchWindow: View {
             Button("Remove Patch", role: .destructive) { remove() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Close Silver Palace first. This removes the DetectiveWine shortcut from CrossOver. Your game data stays in the bottle.")
+            Text("Close the bottle’s apps first. This restores the bottle’s previous Wine configuration.")
         }
         .alert("DetectiveWine", isPresented: $model.showError) {
             Button("OK", role: .cancel) {}
@@ -167,17 +163,18 @@ struct PatchWindow: View {
     }
 
     func checkPatch() {
-        guard let bottle, let script = PatchStore.managedScript(in: bottle) else {
+        guard let bottle else {
             model.hasPatch = false
             model.patchIsCurrent = false
             return
         }
-        model.hasPatch = true
+        let configuration = PatchStore.managedConfiguration(in: bottle)
+        let hasLegacyShortcut = PatchStore.managedScript(in: bottle) != nil
+        model.hasPatch = configuration != nil || hasLegacyShortcut
         let selected = enabled
-        model.patchIsCurrent = (try? PatchStore.runtime(for: selected)).map {
-            script == PatchStore.launcherScript(for: bottle, runtime: $0) &&
-                PatchStore.registered(in: bottle) && PatchStore.patched($0, packages: selected)
-        } ?? false
+        model.patchIsCurrent = !hasLegacyShortcut && ((try? PatchStore.runtime(for: selected)).map {
+            configuration == PatchStore.runtimeConfiguration($0) && PatchStore.patched($0, packages: selected)
+        } ?? false)
     }
 
     func pickFolder(_ prompt: String, location: URL? = nil) -> URL? {
