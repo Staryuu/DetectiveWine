@@ -13,8 +13,9 @@ Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Ma
 ## Requirements
 
 - Apple Silicon Mac with macOS 15 or later and Rosetta 2
-- CrossOver 26.3.0, build 39832
 - Silver Palace installed in a CrossOver bottle
+
+Tested on CrossOver 26.3.0, build 39832.
 
 ## Build
 
