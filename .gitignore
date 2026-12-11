@@ -1,0 +1,4 @@
+/build/
+*.app/
+*.cxlog
+.DS_Store
