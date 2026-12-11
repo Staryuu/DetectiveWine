@@ -29,6 +29,7 @@ struct Bottle: Identifiable {
     let folder: URL
     var id: URL { folder }
     var name: String { folder.lastPathComponent }
+    var configuration: URL { folder.appendingPathComponent("cxbottle.conf") }
     var hasGame: Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(Self.launcherFile).path) }
     static let launcherFile = "drive_c/Program Files/SilverPalaceLauncherGlobal/Launcher.exe"
 }
@@ -46,9 +47,11 @@ enum PatchStore {
     static let wineModules = "Contents/SharedSupport/CrossOver/lib/wine/"
     static let builtInPatchID = "rosetta-register-nop"
     static let menuEntry = "StartMenu/Silver Palace (DetectiveWine)"
-    static let shortcutName = "Silver Palace (DetectiveWine)"
     static let scriptName = ".detectivewine-silver-palace.sh"
     static let scriptHeader = "#!/bin/sh\n# Managed by DetectiveWine.\n"
+    static let configMarker = "; DetectiveWine runtime"
+    static let configPattern = try! NSRegularExpression(pattern: #"\r?\n(?:\[Wine\]\r?\n)?; DetectiveWine runtime\r?\n"BinPath" = "[^"\r\n]+"\r?\n"LibPath" = "[^"\r\n]+"\r?\n"DllPath" = "<undef>"\r?\n; End DetectiveWine runtime\r?\n"#)
+    static let wineSection = try! NSRegularExpression(pattern: #"(?ims)^[\t ]*\[Wine\][\t ]*(?:;[^\r\n]*)?(?:\r?\n|\z).*?(?=^[\t ]*\[|\z)"#)
 
     static func application(_ name: String) -> URL? {
         applications.map { $0.appendingPathComponent(name) }.first { fm.fileExists(atPath: $0.path) }
@@ -181,7 +184,8 @@ enum PatchStore {
         let error = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            throw PatchError(String(data: error, encoding: .utf8) ?? "\(executable) failed.")
+            let message = String(decoding: error, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            throw PatchError(message.isEmpty ? "\(executable) exited with status \(process.terminationStatus)." : message)
         }
     }
 
@@ -223,16 +227,42 @@ enum PatchStore {
         }
     }
 
-    static func launcherScript(for bottle: Bottle, runtime: URL) -> String {
-        func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-        let arguments = [runtime.appendingPathComponent(winePath).path, "--bottle", bottle.name, "--no-update",
-                         "--workdir", #"C:\Program Files\SilverPalaceLauncherGlobal"#,
-                         "--cx-app", #"C:\Program Files\SilverPalaceLauncherGlobal\Launcher.exe"#]
-        let root = quote(bottle.folder.deletingLastPathComponent().path)
-        return scriptHeader +
-            "unset CX_INITIALIZED CX_BOTTLE CX_BOTTLE_LOCKED CX_ROOT WINEPREFIX WINELOADER WINEDLLPATH WINESERVER\n" +
-            "export CX_BOTTLE_PATH=\(root)\n" +
-            "exec " + arguments.map(quote).joined(separator: " ") + "\n"
+    static func runtimeConfiguration(_ runtime: URL) -> String {
+        let version = runtime.deletingLastPathComponent().lastPathComponent
+        let path = "~/Library/Application Support/DetectiveWine/Runtimes/\(version)/CrossOver.app/Contents/SharedSupport/CrossOver"
+        return "\n\(configMarker)\n\"BinPath\" = \"\(path)/bin\"\n\"LibPath\" = \"\(path)/lib\"\n" +
+            "\"DllPath\" = \"<undef>\"\n; End DetectiveWine runtime\n"
+    }
+
+    static func managedConfiguration(in bottle: Bottle) -> String? {
+        guard let contents = try? String(contentsOf: bottle.configuration, encoding: .utf8),
+              let match = configPattern.firstMatch(in: contents, range: NSRange(contents.startIndex..., in: contents)),
+              let range = Range(match.range, in: contents) else { return nil }
+        return String(contents[range]).replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\n[Wine]\n", with: "\n")
+    }
+
+    static func setRuntimeConfiguration(_ block: String, in bottle: Bottle) throws {
+        let file = bottle.configuration
+        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else {
+            throw PatchError("The bottle configuration must be a regular file.")
+        }
+        let original = try String(contentsOf: file, encoding: .utf8)
+        var updated = configPattern.stringByReplacingMatches(in: original, range: NSRange(original.startIndex..., in: original), withTemplate: "")
+        guard !updated.contains(configMarker) else {
+            throw PatchError("The DetectiveWine settings in the bottle configuration were edited.")
+        }
+        if !block.isEmpty {
+            let section = wineSection.firstMatch(in: updated, range: NSRange(updated.startIndex..., in: updated))
+                .flatMap { Range($0.range, in: updated) }
+            let settings = section == nil ? "\n[Wine]" + block : block
+            let formatted = updated.contains("\r\n") ? settings.replacingOccurrences(of: "\n", with: "\r\n") : settings
+            updated.insert(contentsOf: formatted, at: section?.upperBound ?? updated.endIndex)
+        }
+        if updated != original {
+            try updated.write(to: file, atomically: true, encoding: .utf8)
+        }
     }
 
     static func managedScript(in bottle: Bottle) -> String? {
@@ -241,12 +271,6 @@ enum PatchStore {
               values.isRegularFile == true, values.isSymbolicLink != true,
               let text = try? String(contentsOf: script, encoding: .utf8), text.hasPrefix(scriptHeader) else { return nil }
         return text
-    }
-
-    static func registered(in bottle: Bottle) -> Bool {
-        let menu = bottle.folder.appendingPathComponent("desktopdata/cxmenu/cxmenu_macosx.plist")
-        guard let text = try? String(contentsOf: menu, encoding: .utf8) else { return false }
-        return text.contains("<string>\(menuEntry)</string>") && text.contains(scriptName)
     }
 
     static func menu(_ bottle: Bottle, _ arguments: [String]) throws {
@@ -259,31 +283,17 @@ enum PatchStore {
 
     static func install(_ packages: [PatchPackage], in bottle: Bottle) throws {
         guard bottle.hasGame else { throw PatchError("The Silver Palace launcher was not found.") }
-        let script = bottle.folder.appendingPathComponent(scriptName)
-        let previous = managedScript(in: bottle)
-        if (try? script.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true ||
-            (fm.fileExists(atPath: script.path) && previous == nil) {
-            throw PatchError("The DetectiveWine launcher path is already in use.")
-        }
         try prepare(packages)
-        let runtime = try runtime(for: packages)
-        let launcher = launcherScript(for: bottle, runtime: runtime)
-        try launcher.write(to: script, atomically: true, encoding: .utf8)
-        do {
-            try menu(bottle, ["--create", menuEntry, "--description", shortcutName,
-                              "--type", "raw", "--command", #"/bin/sh "${WINEPREFIX}/.detectivewine-silver-palace.sh""#, "--install"])
-            guard registered(in: bottle) else { throw PatchError("CrossOver did not register the DetectiveWine shortcut.") }
-        } catch {
-            if let previous {
-                try previous.write(to: script, atomically: true, encoding: .utf8)
-            } else {
-                try? remove(from: bottle)
-            }
-            throw error
-        }
+        try setRuntimeConfiguration(runtimeConfiguration(runtime(for: packages)), in: bottle)
+        try removeLegacyShortcut(from: bottle)
     }
 
     static func remove(from bottle: Bottle) throws {
+        try setRuntimeConfiguration("", in: bottle)
+        try removeLegacyShortcut(from: bottle)
+    }
+
+    static func removeLegacyShortcut(from bottle: Bottle) throws {
         guard managedScript(in: bottle) != nil else { return }
         try menu(bottle, ["--uninstall", "--uninstall-filter", menuEntry])
         try menu(bottle, ["--delete", "--delete-filter", menuEntry])

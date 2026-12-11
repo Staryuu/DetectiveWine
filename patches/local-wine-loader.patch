@@ -1,0 +1,27 @@
+--- a/dlls/ntdll/unix/process.c
++++ b/dlls/ntdll/unix/process.c
+@@ -309,6 +309,8 @@
+     BOOL ret = FALSE;
+     const char *unixdir = NULL;  /* FIXME */
+     const char *socket_path;
++    const char *cx_root = getenv("CX_ROOT");
++    const char *wine_loader = getenv("CX_WINELOADER");
+     char **argv;
+     int sock = -1;
+     struct sockaddr_un sa;
+@@ -336,7 +338,15 @@
+         TRACE("CX_ALT_LOADER_SOCKET is not set; nothing to do\n");
+         goto failed;
+     }
++
++    /* The alternative loader belongs to the CrossOver app that opened the shortcut. */
++    if (cx_root && wine_loader &&
++        (strncmp(wine_loader, cx_root, strlen(cx_root)) || wine_loader[strlen(cx_root)] != '/'))
++    {
++        TRACE("using the bottle's configured Wine loader\n");
++        goto failed;
++    }
+
+     TRACE("socket path %s\n", debugstr_a(socket_path));
+
+     argv = build_argv( &params->CommandLine, 1 );

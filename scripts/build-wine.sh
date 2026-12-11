@@ -21,9 +21,11 @@ fi
 printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 -c
 [[ -f sources/wine/configure ]] || tar xzf "$archive" sources/wine
 
-if ! patch -d sources/wine -p1 -R -f --dry-run < "$root/patches/rosetta-register-nop.patch" >/dev/null 2>&1; then
-    patch -d sources/wine -p1 -f < "$root/patches/rosetta-register-nop.patch"
-fi
+for source_patch in "$root/patches/rosetta-register-nop.patch" "$root/patches/local-wine-loader.patch"; do
+    if ! patch -d sources/wine -p1 -R -f --dry-run < "$source_patch" >/dev/null 2>&1; then
+        patch -d sources/wine -p1 -f < "$source_patch"
+    fi
+done
 
 cd obj
 if [[ ! -f Makefile ]]; then

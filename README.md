@@ -31,14 +31,15 @@ To rebuild just the app with an existing signed Wine module, run `bash scripts/p
 ## Install and run
 
 1. Open **DetectiveWine** and select the CrossOver bottle where Silver Palace is installed.
-2. Click **Install Patch**. The Silver Palace patch is selected automatically.
-3. Open the bottle in **CrossOver** and launch **Silver Palace (DetectiveWine)**. Click **Start** in the official Silver Palace launcher.
+2. Click **Install Patch** or **Update Patch**. DetectiveWine configures the selected bottle to use the patched Wine runtime for its apps. Updating removes the shortcut created by older DetectiveWine versions.
+3. Reopen the bottle’s apps and use the original **Silver Palace** shortcut in CrossOver or Finder.
+4. Click **Start** in the official Silver Palace launcher.
 
-If the new shortcut does not appear right away, reopen CrossOver. DetectiveWine uses the selected bottle directly. The local patched Wine runtime is shared by bottles with the same patch configuration.
+DetectiveWine uses the selected bottle directly. Bottles with the same patch configuration share the local Wine runtime.
 
 ## Remove the patch
 
-Close Silver Palace, select its bottle in DetectiveWine, and click **Remove Patch**. This removes the DetectiveWine launcher from that bottle. Game files, downloads, and the original CrossOver shortcut stay in the bottle.
+Close the bottle’s apps, select its bottle in DetectiveWine, and click **Remove Patch** to restore the previous Wine configuration.
 
 ## Preview
 
