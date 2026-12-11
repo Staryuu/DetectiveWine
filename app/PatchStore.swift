@@ -1,0 +1,236 @@
+import CryptoKit
+import Foundation
+
+struct PatchModule: Decodable {
+    let file: String
+    let destination: String
+    let sha256: String
+}
+
+struct PatchManifest: Decodable {
+    let id: String
+    let name: String
+    let crossoverBuild: String
+    let modules: [PatchModule]
+}
+
+struct PatchPackage: Identifiable {
+    let manifest: PatchManifest
+    let folder: URL
+    var id: String { manifest.id }
+}
+
+struct PatchError: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+struct Bottle: Identifiable {
+    let folder: URL
+    var id: URL { folder }
+    var name: String { folder.lastPathComponent }
+    var hasGame: Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(Self.launcherFile).path) }
+    static let launcherFile = "drive_c/Program Files/SilverPalaceLauncherGlobal/Launcher.exe"
+}
+
+enum PatchStore {
+    static let fm = FileManager.default
+    static let home = fm.homeDirectoryForCurrentUser
+    static let support = home.appendingPathComponent("Library/Application Support")
+    static let state = support.appendingPathComponent("DetectiveWine")
+    static let imports = state.appendingPathComponent("Patches")
+    static let bundled = Bundle.main.resourceURL!.appendingPathComponent("Patches")
+    static let applications = [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")]
+    static let supportedBuild = "26.3.0.39832"
+    static let winePath = "Contents/SharedSupport/CrossOver/bin/wine"
+    static let wineModules = "Contents/SharedSupport/CrossOver/lib/wine/"
+
+    static func application(_ name: String) -> URL? {
+        applications.map { $0.appendingPathComponent(name) }.first { fm.fileExists(atPath: $0.path) }
+    }
+
+    static var crossover: URL? { application("CrossOver.app") }
+    static var crossoverBuild: String? {
+        crossover.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String }
+    }
+
+    static func children(_ folder: URL) -> [URL] {
+        (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+    }
+
+    static func bottles(extra: [URL]) -> [Bottle] {
+        let directory = support.appendingPathComponent("CrossOver")
+        var roots = [directory.appendingPathComponent("Bottles"),
+                     URL(fileURLWithPath: "/Library/Application Support/CrossOver/Bottles")]
+        if let config = try? String(contentsOf: directory.appendingPathComponent("CrossOver.conf"), encoding: .utf8),
+           let line = config.split(separator: "\n").first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("\"BottlePath\"") }),
+           let path = line.split(separator: "\"").last, path != "BottlePath" {
+            roots.append(URL(fileURLWithPath: NSString(string: String(path)).expandingTildeInPath))
+        }
+        return Set((roots.flatMap(children) + extra).map { $0.resolvingSymlinksInPath() })
+            .filter { fm.fileExists(atPath: $0.appendingPathComponent("cxbottle.conf").path) }
+            .map(Bottle.init)
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func read(_ folder: URL) throws -> PatchPackage {
+        let manifest = try JSONDecoder().decode(PatchManifest.self, from: Data(contentsOf: folder.appendingPathComponent("manifest.json")))
+        guard manifest.id.range(of: "^[a-z0-9][a-z0-9-]{0,63}$", options: .regularExpression) != nil,
+              !manifest.name.isEmpty, !manifest.modules.isEmpty else {
+            throw PatchError("The patch package manifest is invalid.")
+        }
+        var destinations: Set<String> = []
+        for item in manifest.modules {
+            let destination = item.destination.split(separator: "/", omittingEmptySubsequences: false)
+            guard !item.file.isEmpty, item.file != ".", item.file != "..", !item.file.contains("/"),
+                  item.destination.hasPrefix(wineModules),
+                  destination.count == 7,
+                  destination[5].range(of: "^[a-z0-9_]+-(unix|windows)$", options: .regularExpression) != nil,
+                  destination[6].range(of: "^[a-z0-9_][a-z0-9_.-]*\\.(so|dll|exe|sys|drv)$", options: .regularExpression) != nil,
+                  destinations.insert(item.destination).inserted else {
+                throw PatchError("A module path is invalid or listed twice.")
+            }
+            _ = try moduleData(item, in: folder)
+        }
+        return PatchPackage(manifest: manifest, folder: folder)
+    }
+
+    static func moduleData(_ item: PatchModule, in folder: URL) throws -> Data {
+        let file = folder.appendingPathComponent(item.file)
+        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else {
+            throw PatchError("The module \(item.file) must be a regular file.")
+        }
+        let data = try Data(contentsOf: file)
+        guard digest(data) == item.sha256.lowercased() else {
+            throw PatchError("The checksum for \(item.file) does not match.")
+        }
+        return data
+    }
+
+    static func importPackage(_ folder: URL) throws -> PatchPackage {
+        let package = try read(folder)
+        guard package.manifest.crossoverBuild == supportedBuild else {
+            throw PatchError("This package targets a different CrossOver build.")
+        }
+        let target = imports.appendingPathComponent(package.id)
+        guard !fm.fileExists(atPath: target.path), !fm.fileExists(atPath: bundled.appendingPathComponent(package.id).path) else {
+            throw PatchError("Package ID \(package.id) is already installed.")
+        }
+        try fm.createDirectory(at: imports, withIntermediateDirectories: true)
+        let stage = imports.appendingPathComponent(".\(UUID().uuidString)")
+        try fm.createDirectory(at: stage, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: stage) }
+        try fm.copyItem(at: folder.appendingPathComponent("manifest.json"), to: stage.appendingPathComponent("manifest.json"))
+        for item in package.manifest.modules {
+            try moduleData(item, in: folder).write(to: stage.appendingPathComponent(item.file))
+        }
+        _ = try read(stage)
+        try fm.moveItem(at: stage, to: target)
+        return try read(target)
+    }
+
+    static func packages() -> [PatchPackage] {
+        (children(bundled) + children(imports)).compactMap { try? read($0) }.sorted { $0.id < $1.id }
+    }
+
+    static func runtime(for packages: [PatchPackage]) throws -> URL {
+        guard !packages.isEmpty else { throw PatchError("Select at least one patch package.") }
+        var modules: [String: String] = [:]
+        for package in packages {
+            guard package.manifest.crossoverBuild == supportedBuild else {
+                throw PatchError("\(package.manifest.name) targets a different CrossOver build.")
+            }
+            for module in package.manifest.modules {
+                guard modules.updateValue(module.sha256.lowercased(), forKey: module.destination) == nil else {
+                    throw PatchError("Two packages replace \(URL(fileURLWithPath: module.destination).lastPathComponent).")
+                }
+            }
+        }
+        let key = modules.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
+        return state.appendingPathComponent("Runtimes/\(supportedBuild)-\(digest(Data(key.utf8)))/CrossOver.app")
+    }
+
+    static func patched(_ runtime: URL, packages: [PatchPackage]) -> Bool {
+        guard fm.isExecutableFile(atPath: runtime.appendingPathComponent(winePath).path) else { return false }
+        return packages.allSatisfy { package in
+            package.manifest.modules.allSatisfy { module in
+                guard let data = try? Data(contentsOf: runtime.appendingPathComponent(module.destination)) else { return false }
+                return digest(data) == module.sha256.lowercased()
+            }
+        }
+    }
+
+    static func run(_ executable: String, _ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        let output = Pipe()
+        process.standardError = output
+        try process.run()
+        let error = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw PatchError(String(data: error, encoding: .utf8) ?? "\(executable) failed.")
+        }
+    }
+
+    static func prepare(_ packages: [PatchPackage]) throws {
+        guard let stock = crossover, crossoverBuild == supportedBuild else {
+            throw PatchError("CrossOver build \(supportedBuild) is required.")
+        }
+        let runtime = try runtime(for: packages)
+        if patched(runtime, packages: packages) { return }
+        let parent = runtime.deletingLastPathComponent()
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        let stage = parent.appendingPathComponent(".\(UUID().uuidString)")
+        try fm.createDirectory(at: stage, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: stage) }
+        let stagedRuntime = stage.appendingPathComponent("CrossOver.app")
+        try run("/bin/cp", ["-cRP", stock.path, stagedRuntime.path])
+        for package in packages {
+            for module in package.manifest.modules {
+                let output = stagedRuntime.appendingPathComponent(module.destination)
+                let existing = try output.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                guard existing.isRegularFile == true, existing.isSymbolicLink != true,
+                      output.resolvingSymlinksInPath().path.hasPrefix(stagedRuntime.resolvingSymlinksInPath().path + "/") else {
+                    throw PatchError("The module destination is unavailable in the CrossOver runtime.")
+                }
+                let mode = try fm.attributesOfItem(atPath: output.path)[.posixPermissions]
+                try moduleData(module, in: package.folder).write(to: output, options: .atomic)
+                if let mode { try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: output.path) }
+                if module.destination.hasSuffix(".so") {
+                    try run("/usr/bin/codesign", ["--verify", output.path])
+                }
+            }
+        }
+        guard patched(stagedRuntime, packages: packages) else { throw PatchError("The patched runtime failed verification.") }
+        if !fm.fileExists(atPath: runtime.path) {
+            do { try fm.moveItem(at: stagedRuntime, to: runtime) }
+            catch { if !patched(runtime, packages: packages) { throw error } }
+        } else if !patched(runtime, packages: packages) {
+            _ = try fm.replaceItemAt(runtime, withItemAt: stagedRuntime)
+        }
+    }
+
+    static func launch(_ bottle: Bottle, runtime: URL) throws {
+        guard bottle.hasGame else { throw PatchError("The Silver Palace launcher was not found.") }
+        let process = Process()
+        process.executableURL = runtime.appendingPathComponent(winePath)
+        process.arguments = ["--bottle", bottle.name, "--no-update",
+                             "--workdir", #"C:\Program Files\SilverPalaceLauncherGlobal"#,
+                             "--cx-app", #"C:\Program Files\SilverPalaceLauncherGlobal\Launcher.exe"#]
+        var environment = ProcessInfo.processInfo.environment
+        environment["CX_BOTTLE_PATH"] = bottle.folder.deletingLastPathComponent().path
+        process.environment = environment
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw PatchError("The launcher exited with code \(process.terminationStatus).")
+        }
+    }
+}

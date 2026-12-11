@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+module="${1:?Usage: bash scripts/package-app.sh /path/to/signed/ntdll.so}"
+destination="${2:-$root/build/dist}"
+codesign --verify "$module"
+checksum="$(shasum -a 256 < "$module" | cut -d ' ' -f 1)"
+mkdir -p "$destination"
+cd "$destination"
+app="$PWD/DetectiveWine.app"
+[[ ! -e "$app" ]] || { echo "DetectiveWine.app already exists in $PWD." >&2; exit 1; }
+
+stage="$(mktemp -d "$PWD/package.XXXXXX")"
+trap 'rmdir "$stage" 2>/dev/null || true' EXIT
+built_app="$stage/DetectiveWine.app"
+patch="$built_app/Contents/Resources/Patches/rosetta-register-nop"
+mkdir -p "$built_app/Contents/MacOS" "$patch" "$root/build/module-cache"
+
+xcrun swiftc -module-cache-path "$root/build/module-cache" -O -target arm64-apple-macos15.0 \
+    "$root/app/DetectiveWine.swift" "$root/app/PatchStore.swift" \
+    -o "$built_app/Contents/MacOS/DetectiveWine"
+cp "$root/app/Info.plist" "$built_app/Contents/Info.plist"
+cp "$module" "$patch/ntdll.so"
+printf '{
+  "id": "rosetta-register-nop",
+  "name": "Rosetta Register NOP",
+  "crossoverBuild": "26.3.0.39832",
+  "modules": [{
+    "file": "ntdll.so",
+    "destination": "Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so",
+    "sha256": "%s"
+  }]
+}\n' "$checksum" > "$patch/manifest.json"
+codesign --force --sign - "$built_app"
+codesign --verify "$built_app"
+mv "$built_app" "$app"
+printf '%s\n' "$app"
