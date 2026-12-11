@@ -1,0 +1,28 @@
+name: Compatibility report
+description: Share how Silver Palace runs with DetectiveWine on your Mac.
+body:
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        Mac model and chip:
+        macOS version:
+        CrossOver version and build:
+        DetectiveWine version:
+        Silver Palace version:
+        CrossOver graphics backend (if known):
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: What worked?
+      description: Report the furthest point you reached and any issues along the way, such as at the launcher, during pre-download, at the title screen, or in gameplay.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs, screenshots, or settings
+      description: Share anything that helps explain the result. Remove personal information from logs and screenshots before posting.
