@@ -18,18 +18,23 @@ final class PatchViewState: ObservableObject {
     @Published var selectedBottle: Bottle.ID?
     @Published var packages: [PatchPackage] = []
     @Published var selectedPatches: Set<String> = []
-    @Published var ready = false
+    @Published var hasPatch = false
+    @Published var patchIsCurrent = false
+    @Published var showRemoveConfirmation = false
     @Published var operation: String?
     @Published var errorMessage = ""
     @Published var showError = false
 }
 
 struct PatchWindow: View {
-    @AppStorage("enabledPatchIDs") private var savedSelection = "rosetta-register-nop"
+    @AppStorage("enabledPatchIDs") private var savedSelection = ""
     @StateObject private var model = PatchViewState()
 
     var bottle: Bottle? { model.bottles.first { $0.id == model.selectedBottle } }
-    var enabled: [PatchPackage] { model.packages.filter { model.selectedPatches.contains($0.id) } }
+    var enabled: [PatchPackage] {
+        model.packages.filter { $0.id == PatchStore.builtInPatchID || model.selectedPatches.contains($0.id) }
+    }
+    var optionalPackages: [PatchPackage] { model.packages.filter { $0.id != PatchStore.builtInPatchID } }
     var body: some View {
         HSplitView {
             VStack(alignment: .leading, spacing: 12) {
@@ -74,48 +79,57 @@ struct PatchWindow: View {
                     VStack(alignment: .leading, spacing: 7) {
                         Label(PatchStore.crossoverBuild.map { "CrossOver \($0)" } ?? "CrossOver not found",
                               systemImage: PatchStore.crossoverBuild == PatchStore.supportedBuild ? "checkmark.circle.fill" : "exclamationmark.circle")
-                        Label(model.ready ? "Patched runtime ready" : "Patched runtime required",
-                              systemImage: model.ready ? "checkmark.circle.fill" : "wrench")
+                        Label(model.patchIsCurrent ? "Patch installed" : model.hasPatch ? "Patch update available" : "Patch available",
+                              systemImage: model.patchIsCurrent ? "checkmark.circle.fill" : "wrench")
                     }
                     .font(.callout)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                HStack {
-                    Text("Patch Packages").font(.headline)
-                    Spacer()
-                    Button("Import Package…", systemImage: "plus") { importPackage() }
-                }
-                List(model.packages) { package in
-                    Toggle(isOn: Binding(
-                        get: { model.selectedPatches.contains(package.id) },
-                        set: { value in
-                            if value { model.selectedPatches.insert(package.id) } else { model.selectedPatches.remove(package.id) }
-                            savedSelection = model.selectedPatches.sorted().joined(separator: ",")
-                            checkRuntime()
-                        }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(package.manifest.name)
-                            Text("Wine modules: \(package.manifest.modules.count)").font(.caption).foregroundStyle(.secondary)
-                        }
+                if let bottle {
+                    Text(bottle.name).font(.title2.bold())
+                    Text(bottle.folder.path).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle).help(bottle.folder.path)
+                    if model.hasPatch {
+                        Text("In CrossOver, open \(PatchStore.shortcutName) from this bottle.")
+                    } else if !bottle.hasGame {
+                        Text("Install Silver Palace in this bottle through CrossOver first.").foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 3)
                 }
-                .listStyle(.inset)
-                .frame(minHeight: 85)
-
-                if let bottle { Text(bottle.folder.path).font(.caption).lineLimit(1).truncationMode(.middle).help(bottle.folder.path) }
+                DisclosureGroup("Additional Patch Packages") {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(optionalPackages) { package in
+                                Toggle(package.manifest.name, isOn: Binding(
+                                    get: { model.selectedPatches.contains(package.id) },
+                                    set: { value in
+                                        if value { model.selectedPatches.insert(package.id) } else { model.selectedPatches.remove(package.id) }
+                                        savedSelection = model.selectedPatches.sorted().joined(separator: ",")
+                                        checkPatch()
+                                    }
+                                ))
+                            }
+                            Button("Import Package…", systemImage: "plus") { importPackage() }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 105)
+                }
+                Spacer(minLength: 0)
                 HStack {
                     if let operation = model.operation {
                         ProgressView().controlSize(.small)
                         Text(operation).font(.callout)
                     }
                     Spacer()
-                    Button("Prepare Patch") { prepare() }
-                        .disabled(model.ready || enabled.isEmpty || PatchStore.crossoverBuild != PatchStore.supportedBuild)
-                    Button("Open Launcher") { launch() }
+                    Button("Remove Patch…", role: .destructive) { model.showRemoveConfirmation = true }
+                        .disabled(!model.hasPatch)
+                    Button("Open CrossOver") { openCrossOver() }
+                        .disabled(!model.hasPatch)
+                    Button(model.hasPatch ? "Update Patch" : "Install Patch") { install() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(!model.ready || bottle?.hasGame != true)
+                        .disabled(model.patchIsCurrent || bottle?.hasGame != true ||
+                                  !enabled.contains { $0.id == PatchStore.builtInPatchID } ||
+                                  PatchStore.crossoverBuild != PatchStore.supportedBuild)
                 }
             }
             .padding(22)
@@ -123,6 +137,13 @@ struct PatchWindow: View {
         }
         .disabled(model.operation != nil)
         .onAppear { refresh(initial: true) }
+        .onChange(of: model.selectedBottle) { checkPatch() }
+        .confirmationDialog("Remove the patch from this bottle?", isPresented: $model.showRemoveConfirmation) {
+            Button("Remove Patch", role: .destructive) { remove() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Close Silver Palace first. This removes the DetectiveWine shortcut from CrossOver. Your game data stays in the bottle.")
+        }
         .alert("DetectiveWine", isPresented: $model.showError) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -142,13 +163,21 @@ struct PatchWindow: View {
         }
         model.packages = PatchStore.packages()
         if initial { model.selectedPatches = Set(savedSelection.split(separator: ",").map(String.init)) }
-        checkRuntime()
+        checkPatch()
     }
 
-    func checkRuntime() {
+    func checkPatch() {
+        guard let bottle, let script = PatchStore.managedScript(in: bottle) else {
+            model.hasPatch = false
+            model.patchIsCurrent = false
+            return
+        }
+        model.hasPatch = true
         let selected = enabled
-        let runtime = try? PatchStore.runtime(for: selected)
-        model.ready = runtime.map { PatchStore.patched($0, packages: selected) } ?? false
+        model.patchIsCurrent = (try? PatchStore.runtime(for: selected)).map {
+            script == PatchStore.launcherScript(for: bottle, runtime: $0) &&
+                PatchStore.registered(in: bottle) && PatchStore.patched($0, packages: selected)
+        } ?? false
     }
 
     func pickFolder(_ prompt: String, location: URL? = nil) -> URL? {
@@ -181,18 +210,21 @@ struct PatchWindow: View {
         } catch { fail(error) }
     }
 
-    func prepare() {
-        let selectedPackages = enabled
-        perform("Preparing the patched runtime…") { try PatchStore.prepare(selectedPackages) }
-    }
-
-    func launch() {
+    func install() {
         guard let bottle else { return }
         let selectedPackages = enabled
-        perform("Opening the launcher…") {
-            let runtime = try PatchStore.runtime(for: selectedPackages)
-            guard PatchStore.patched(runtime, packages: selectedPackages) else { throw PatchError("Prepare the patched runtime first.") }
-            try PatchStore.launch(bottle, runtime: runtime)
+        perform("Installing patch…") { try PatchStore.install(selectedPackages, in: bottle) }
+    }
+
+    func remove() {
+        guard let bottle else { return }
+        perform("Removing patch…") { try PatchStore.remove(from: bottle) }
+    }
+
+    func openCrossOver() {
+        guard let crossover = PatchStore.crossover else { return }
+        NSWorkspace.shared.openApplication(at: crossover, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if let error { Task { @MainActor in fail(error) } }
         }
     }
 
@@ -202,7 +234,7 @@ struct PatchWindow: View {
             do { try await Task.detached { try work() }.value }
             catch { fail(error) }
             model.operation = nil
-            checkRuntime()
+            checkPatch()
         }
     }
 }
