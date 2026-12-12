@@ -18,6 +18,7 @@ final class PatchViewState: ObservableObject {
     @Published var selectedBottle: Bottle.ID?
     @Published var packages: [PatchPackage] = []
     @Published var selectedPatches: Set<String> = []
+    @Published var metalHUD = false
     @Published var hasPatch = false
     @Published var patchIsCurrent = false
     @Published var showRemoveConfirmation = false
@@ -84,6 +85,11 @@ struct PatchWindow: View {
                 if let bottle, !bottle.hasGame {
                     Text("Install Silver Palace in this bottle through CrossOver first.").foregroundStyle(.secondary)
                 }
+                if bottle?.hasGame == true {
+                    Toggle("Show Metal HUD (FPS and GPU time)", isOn: $model.metalHUD)
+                    Text("Applies to all apps in this bottle after installing or updating the patch. Restart the bottle to apply changes.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if !optionalPackages.isEmpty {
                     DisclosureGroup("Installed Patch Packages") {
                         ScrollView {
@@ -127,7 +133,8 @@ struct PatchWindow: View {
         }
         .disabled(model.operation != nil)
         .onAppear { refresh(initial: true) }
-        .onChange(of: model.selectedBottle) { checkPatch() }
+        .onChange(of: model.selectedBottle) { loadMetalHUD() }
+        .onChange(of: model.metalHUD) { checkPatch() }
         .confirmationDialog("Remove the patch from this bottle?", isPresented: $model.showRemoveConfirmation) {
             Button("Remove Patch", role: .destructive) { remove() }
             Button("Cancel", role: .cancel) {}
@@ -153,6 +160,11 @@ struct PatchWindow: View {
         }
         model.packages = PatchStore.packages()
         if initial { model.selectedPatches = Set(savedSelection.split(separator: ",").map(String.init)) }
+        loadMetalHUD()
+    }
+
+    func loadMetalHUD() {
+        model.metalHUD = bottle.flatMap { PatchStore.metalHUD(in: $0) } ?? false
         checkPatch()
     }
 
@@ -164,10 +176,10 @@ struct PatchWindow: View {
         }
         let configuration = PatchStore.managedConfiguration(in: bottle)
         let hasLegacyShortcut = PatchStore.managedScript(in: bottle) != nil
-        let hasLegacyGraphicsProfile = PatchStore.hasLegacyGraphicsProfile(in: bottle)
-        model.hasPatch = configuration != nil || hasLegacyShortcut || hasLegacyGraphicsProfile
+        let installedHUD = PatchStore.metalHUD(in: bottle)
+        model.hasPatch = configuration != nil || hasLegacyShortcut || installedHUD != false
         let selected = enabled
-        model.patchIsCurrent = !hasLegacyShortcut && !hasLegacyGraphicsProfile && ((try? PatchStore.runtime(for: selected)).map {
+        model.patchIsCurrent = !hasLegacyShortcut && installedHUD == model.metalHUD && ((try? PatchStore.runtime(for: selected)).map {
             configuration == PatchStore.runtimeConfiguration($0) && PatchStore.patched($0, packages: selected)
         } ?? false)
     }
@@ -195,8 +207,9 @@ struct PatchWindow: View {
     func install() {
         guard let bottle else { return }
         let selectedPackages = enabled
+        let metalHUD = model.metalHUD
         perform("Installing patch…") {
-            try PatchStore.install(selectedPackages, in: bottle)
+            try PatchStore.install(selectedPackages, in: bottle, metalHUD: metalHUD)
         }
     }
 
@@ -215,10 +228,14 @@ struct PatchWindow: View {
     func perform(_ label: String, work: @escaping @Sendable () throws -> Void) {
         model.operation = label
         Task {
-            do { try await Task.detached { try work() }.value }
-            catch { fail(error) }
+            do {
+                try await Task.detached { try work() }.value
+                loadMetalHUD()
+            } catch {
+                checkPatch()
+                fail(error)
+            }
             model.operation = nil
-            checkPatch()
         }
     }
 }

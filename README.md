@@ -8,6 +8,7 @@ Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Ma
 
 - Rosetta startup crash fix
 - Original Silver Palace shortcut support
+- Metal HUD for FPS and GPU timing
 - Per-bottle patch installation, updates, and removal
 
 ## Disclaimer
@@ -42,6 +43,10 @@ To rebuild just the app with an existing signed Wine module, run `bash scripts/p
 4. Click **Start** in the official Silver Palace launcher.
 
 DetectiveWine uses the selected bottle directly. Bottles with the same patch configuration share the local Wine runtime.
+
+## Metal HUD
+
+Close the bottle’s apps, select **Show Metal HUD** in DetectiveWine, then click **Install Patch** or **Update Patch**. Restart the bottle to see FPS and GPU time in Metal apps. The setting applies to the entire bottle. To turn it off, clear the checkbox and update the patch again.
 
 ## Remove the patch
 

@@ -52,6 +52,7 @@ enum PatchStore {
     static let configMarker = "; DetectiveWine runtime"
     static let configPattern = try! NSRegularExpression(pattern: #"\r?\n(?:\[Wine\]\r?\n)?; DetectiveWine runtime\r?\n"BinPath" = "[^"\r\n]+"\r?\n"LibPath" = "[^"\r\n]+"\r?\n"DllPath" = "<undef>"\r?\n; End DetectiveWine runtime\r?\n"#)
     static let wineSection = try! NSRegularExpression(pattern: #"(?ims)^[\t ]*\[Wine\][\t ]*(?:;[^\r\n]*)?(?:\r?\n|\z).*?(?=^[\t ]*\[|\z)"#)
+    static let environmentSection = try! NSRegularExpression(pattern: wineSection.pattern.replacingOccurrences(of: "Wine", with: "EnvironmentVariables"))
     static let graphicsMarker = "; DetectiveWine graphics profile"
     static let graphicsPattern = try! NSRegularExpression(pattern: #"\r?\n(?:\[EnvironmentVariables\]\r?\n)?; DetectiveWine graphics profile\r?\n"D3DM_DEVICE_DESCRIPTION" = "AMD Radeon RX 6600"\r?\n"D3DM_DEVICE_ID" = "0x73ff"\r?\n"D3DM_VENDOR_ID" = "0x1002"\r?\n; End DetectiveWine graphics profile\r?\n"#)
 
@@ -222,29 +223,49 @@ enum PatchStore {
             .replacingOccurrences(of: "\n[Wine]\n", with: "\n")
     }
 
-    static func hasLegacyGraphicsProfile(in bottle: Bottle) -> Bool {
-        (try? String(contentsOf: bottle.configuration, encoding: .utf8))?.contains(graphicsMarker) == true
+    static let hudBlock = "\n; DetectiveWine options\n\"MTL_HUD_ENABLED\" = \"1\"\n; End DetectiveWine options\n"
+
+    static func metalHUD(in bottle: Bottle) -> Bool? {
+        guard let text = try? String(contentsOf: bottle.configuration, encoding: .utf8),
+              !text.contains(graphicsMarker) else { return nil }
+        guard text.contains("; DetectiveWine options") else { return false }
+        return text.replacingOccurrences(of: "\r\n", with: "\n").contains(hudBlock) ? true : nil
     }
 
-    static func setRuntimeConfiguration(_ block: String, in bottle: Bottle) throws {
+    static func setRuntimeConfiguration(_ block: String, in bottle: Bottle, metalHUD: Bool = false) throws {
         let file = bottle.configuration
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else {
             throw PatchError("The bottle configuration must be a regular file.")
         }
         let original = try String(contentsOf: file, encoding: .utf8)
-        var updated = configPattern.stringByReplacingMatches(in: original, range: NSRange(original.startIndex..., in: original), withTemplate: "")
+        var updated = original
+        func formatted(_ text: String) -> String {
+            original.contains("\r\n") ? text.replacingOccurrences(of: "\n", with: "\r\n") : text
+        }
+        let environmentHeader = "\n[EnvironmentVariables] ; DetectiveWine"
+        let standalone = formatted(environmentHeader + hudBlock)
+        if updated.hasSuffix(standalone) {
+            updated.removeLast(standalone.count)
+        } else {
+            updated = updated.replacingOccurrences(of: formatted(hudBlock), with: "")
+        }
+        updated = configPattern.stringByReplacingMatches(in: updated, range: NSRange(updated.startIndex..., in: updated), withTemplate: "")
         updated = graphicsPattern.stringByReplacingMatches(in: updated, range: NSRange(updated.startIndex..., in: updated), withTemplate: "")
-        guard !updated.contains(configMarker), !updated.contains(graphicsMarker) else {
+        guard !updated.contains(configMarker), !updated.contains(graphicsMarker), !updated.contains("; DetectiveWine options") else {
             throw PatchError("The DetectiveWine settings in the bottle configuration were edited.")
         }
-        if !block.isEmpty {
-            let section = wineSection.firstMatch(in: updated, range: NSRange(updated.startIndex..., in: updated))
-                .flatMap { Range($0.range, in: updated) }
-            let settings = section == nil ? "\n[Wine]" + block : block
-            let formatted = updated.contains("\r\n") ? settings.replacingOccurrences(of: "\n", with: "\r\n") : settings
-            updated.insert(contentsOf: formatted, at: section?.upperBound ?? updated.endIndex)
+        if metalHUD, updated.range(of: #"(?im)^\h*"?MTL_HUD_ENABLED"?\h*="#, options: .regularExpression) != nil {
+            throw PatchError("MTL_HUD_ENABLED is already configured in this bottle.")
         }
+        func insert(_ settings: String, section: NSRegularExpression, header: String) {
+            guard !settings.isEmpty else { return }
+            let range = section.firstMatch(in: updated, range: NSRange(updated.startIndex..., in: updated))
+                .flatMap { Range($0.range, in: updated) }
+            updated.insert(contentsOf: formatted(range == nil ? header + settings : settings), at: range?.upperBound ?? updated.endIndex)
+        }
+        insert(block, section: wineSection, header: "\n[Wine]")
+        if metalHUD { insert(hudBlock, section: environmentSection, header: environmentHeader) }
         if updated != original {
             try updated.write(to: file, atomically: true, encoding: .utf8)
         }
@@ -266,10 +287,10 @@ enum PatchStore {
         try run(tool.path, ["--bottle", bottle.name] + arguments, environment: environment)
     }
 
-    static func install(_ packages: [PatchPackage], in bottle: Bottle) throws {
+    static func install(_ packages: [PatchPackage], in bottle: Bottle, metalHUD: Bool) throws {
         guard bottle.hasGame else { throw PatchError("The Silver Palace launcher was not found.") }
         try prepare(packages)
-        try setRuntimeConfiguration(runtimeConfiguration(runtime(for: packages)), in: bottle)
+        try setRuntimeConfiguration(runtimeConfiguration(runtime(for: packages)), in: bottle, metalHUD: metalHUD)
         try removeLegacyShortcut(from: bottle)
     }
 
