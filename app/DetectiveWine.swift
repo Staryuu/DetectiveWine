@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 @main
 struct DetectiveWine: App {
@@ -37,6 +38,7 @@ struct PatchWindow: View {
     }
     var optionalPackages: [PatchPackage] { model.packages.filter { $0.id != PatchStore.builtInPatchID } }
     var body: some View {
+        let build = bottle.flatMap { PatchStore.crossoverBuild($0.crossover) }
         HSplitView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -74,8 +76,21 @@ struct PatchWindow: View {
                 }
                 GroupBox {
                     VStack(alignment: .leading, spacing: 7) {
-                        Label(PatchStore.crossoverBuild.map { "CrossOver \($0)" } ?? "CrossOver not found",
-                              systemImage: PatchStore.crossoverBuild == PatchStore.supportedBuild ? "checkmark.circle.fill" : "exclamationmark.circle")
+                        HStack {
+                            Label(bottle?.crossover.lastPathComponent ?? "Select a bottle",
+                                  systemImage: build == PatchStore.supportedBuild ? "checkmark.circle.fill" : "exclamationmark.circle")
+                                .lineLimit(1).truncationMode(.middle)
+                                .help(bottle?.crossover.path ?? "")
+                            Spacer()
+                            Button("Choose CrossOver…") { chooseCrossOver() }
+                                .disabled(bottle == nil)
+                        }
+                        if let bottle {
+                            Text(bottle.crossover.path).lineLimit(1).truncationMode(.middle)
+                                .font(.caption).foregroundStyle(.secondary)
+                            Text(build == PatchStore.supportedBuild ? "Build \(PatchStore.supportedBuild)" :
+                                    "\(build ?? "CrossOver unavailable") · Requires \(PatchStore.supportedBuild)")
+                        }
                         Label(model.patchIsCurrent ? "Patch installed" : model.hasPatch ? "Patch update available" : "Patch available",
                               systemImage: model.patchIsCurrent ? "checkmark.circle.fill" : "wrench")
                     }
@@ -125,7 +140,7 @@ struct PatchWindow: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(model.patchIsCurrent || bottle?.hasGame != true ||
                                   !enabled.contains { $0.id == PatchStore.builtInPatchID } ||
-                                  PatchStore.crossoverBuild != PatchStore.supportedBuild)
+                                  build != PatchStore.supportedBuild)
                 }
             }
             .padding(22)
@@ -179,9 +194,15 @@ struct PatchWindow: View {
         let installedHUD = PatchStore.metalHUD(in: bottle)
         model.hasPatch = configuration != nil || hasLegacyShortcut || installedHUD != false
         let selected = enabled
-        model.patchIsCurrent = !hasLegacyShortcut && installedHUD == model.metalHUD && ((try? PatchStore.runtime(for: selected)).map {
-            configuration == PatchStore.runtimeConfiguration($0) && PatchStore.patched($0, packages: selected)
-        } ?? false)
+        let source = bottle.crossover
+        guard !hasLegacyShortcut, installedHUD == model.metalHUD,
+              PatchStore.crossoverBuild(source) == PatchStore.supportedBuild,
+              let runtime = try? PatchStore.runtime(for: selected, source: source) else {
+            model.patchIsCurrent = false
+            return
+        }
+        model.patchIsCurrent = configuration == PatchStore.runtimeConfiguration(runtime) &&
+            PatchStore.patched(runtime, packages: selected)
     }
 
     func pickFolder(_ prompt: String, location: URL? = nil) -> URL? {
@@ -191,6 +212,21 @@ struct PatchWindow: View {
         panel.canChooseFiles = false
         panel.directoryURL = location
         return panel.runModal() == .OK ? panel.url?.resolvingSymlinksInPath() : nil
+    }
+
+    func chooseCrossOver() {
+        guard let bottle else { return }
+        let panel = NSOpenPanel()
+        panel.message = "Choose the CrossOver app to use for this bottle."
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.directoryURL = bottle.crossover.deletingLastPathComponent()
+        guard panel.runModal() == .OK, let app = panel.url?.resolvingSymlinksInPath() else { return }
+        guard PatchStore.crossoverBuild(app) == PatchStore.supportedBuild else {
+            fail(PatchError("Choose a CrossOver installation with build \(PatchStore.supportedBuild)."))
+            return
+        }
+        bottle.crossover = app
+        checkPatch()
     }
 
     func chooseBottle() {
@@ -219,8 +255,13 @@ struct PatchWindow: View {
     }
 
     func openCrossOver() {
-        guard let crossover = PatchStore.crossover else { return }
-        NSWorkspace.shared.openApplication(at: crossover, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+        guard let crossover = bottle?.crossover else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        if let identifier = Bundle(url: crossover)?.bundleIdentifier {
+            let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            configuration.createsNewApplicationInstance = !running.isEmpty && !running.contains { $0.bundleURL?.path == crossover.path }
+        }
+        NSWorkspace.shared.openApplication(at: crossover, configuration: configuration) { _, error in
             if let error { Task { @MainActor in fail(error) } }
         }
     }

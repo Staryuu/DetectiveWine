@@ -29,6 +29,16 @@ struct Bottle: Identifiable {
     let folder: URL
     var id: URL { folder }
     var name: String { folder.lastPathComponent }
+    private var crossoverKey: String { "crossOverPath." + folder.path }
+    var crossover: URL {
+        get {
+            if let path = UserDefaults.standard.string(forKey: crossoverKey) {
+                return URL(fileURLWithPath: path)
+            }
+            return PatchStore.application("CrossOver.app") ?? URL(fileURLWithPath: "/Applications/CrossOver.app")
+        }
+        nonmutating set { UserDefaults.standard.set(newValue.path, forKey: crossoverKey) }
+    }
     var configuration: URL { folder.appendingPathComponent("cxbottle.conf") }
     var hasGame: Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(Self.launcherFile).path) }
     static let launcherFile = "drive_c/Program Files/SilverPalaceLauncherGlobal/Launcher.exe"
@@ -44,6 +54,7 @@ enum PatchStore {
     static let applications = [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")]
     static let supportedBuild = "26.3.0.39832"
     static let winePath = "Contents/SharedSupport/CrossOver/bin/wine"
+    static let menuPath = "Contents/SharedSupport/CrossOver/bin/cxmenu"
     static let wineModules = "Contents/SharedSupport/CrossOver/lib/wine/"
     static let builtInPatchID = "rosetta-register-nop"
     static let menuEntry = "StartMenu/Silver Palace (DetectiveWine)"
@@ -60,9 +71,10 @@ enum PatchStore {
         applications.map { $0.appendingPathComponent(name) }.first { fm.fileExists(atPath: $0.path) }
     }
 
-    static var crossover: URL? { application("CrossOver.app") }
-    static var crossoverBuild: String? {
-        crossover.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String }
+    static func crossoverBuild(_ app: URL) -> String? {
+        guard fm.isExecutableFile(atPath: app.appendingPathComponent(winePath).path),
+              fm.isExecutableFile(atPath: app.appendingPathComponent(menuPath).path) else { return nil }
+        return Bundle(url: app)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     }
 
     static func children(_ folder: URL) -> [URL] {
@@ -127,7 +139,7 @@ enum PatchStore {
         (children(bundled) + children(imports)).compactMap { try? read($0) }.sorted { $0.id < $1.id }
     }
 
-    static func runtime(for packages: [PatchPackage]) throws -> URL {
+    static func runtime(for packages: [PatchPackage], source: URL) throws -> URL {
         guard !packages.isEmpty else { throw PatchError("Select at least one patch package.") }
         var modules: [String: String] = [:]
         for package in packages {
@@ -140,7 +152,11 @@ enum PatchStore {
                 }
             }
         }
-        let key = modules.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
+        let metal = source.appendingPathComponent("Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/D3DMetal.framework/D3DMetal")
+            .resolvingSymlinksInPath()
+        let modified = try? metal.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        let key = source.path + "\n" + String(modified?.timeIntervalSince1970 ?? 0) + "\n" +
+            modules.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
         return state.appendingPathComponent("Runtimes/\(supportedBuild)-\(digest(Data(key.utf8)))/CrossOver.app")
     }
 
@@ -170,19 +186,19 @@ enum PatchStore {
         }
     }
 
-    static func prepare(_ packages: [PatchPackage]) throws {
-        guard let stock = crossover, crossoverBuild == supportedBuild else {
+    static func prepare(_ packages: [PatchPackage], source: URL) throws -> URL {
+        guard crossoverBuild(source) == supportedBuild else {
             throw PatchError("CrossOver build \(supportedBuild) is required.")
         }
-        let runtime = try runtime(for: packages)
-        if patched(runtime, packages: packages) { return }
+        let runtime = try runtime(for: packages, source: source)
+        if patched(runtime, packages: packages) { return runtime }
         let parent = runtime.deletingLastPathComponent()
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
         let stage = parent.appendingPathComponent(".\(UUID().uuidString)")
         try fm.createDirectory(at: stage, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: stage) }
         let stagedRuntime = stage.appendingPathComponent("CrossOver.app")
-        try run("/bin/cp", ["-cRP", stock.path, stagedRuntime.path])
+        try run("/bin/cp", ["-cRP", source.path, stagedRuntime.path])
         for package in packages {
             for module in package.manifest.modules {
                 let output = stagedRuntime.appendingPathComponent(module.destination)
@@ -206,6 +222,7 @@ enum PatchStore {
         } else if !patched(runtime, packages: packages) {
             _ = try fm.replaceItemAt(runtime, withItemAt: stagedRuntime)
         }
+        return runtime
     }
 
     static func runtimeConfiguration(_ runtime: URL) -> String {
@@ -280,17 +297,17 @@ enum PatchStore {
     }
 
     static func menu(_ bottle: Bottle, _ arguments: [String]) throws {
-        guard let stock = crossover else { throw PatchError("CrossOver was not found.") }
+        guard crossoverBuild(bottle.crossover) == supportedBuild else { throw PatchError("CrossOver was not found.") }
         var environment = ProcessInfo.processInfo.environment
         environment["CX_BOTTLE_PATH"] = bottle.folder.deletingLastPathComponent().path
-        let tool = stock.appendingPathComponent("Contents/SharedSupport/CrossOver/bin/cxmenu")
+        let tool = bottle.crossover.appendingPathComponent(menuPath)
         try run(tool.path, ["--bottle", bottle.name] + arguments, environment: environment)
     }
 
     static func install(_ packages: [PatchPackage], in bottle: Bottle, metalHUD: Bool) throws {
         guard bottle.hasGame else { throw PatchError("The Silver Palace launcher was not found.") }
-        try prepare(packages)
-        try setRuntimeConfiguration(runtimeConfiguration(runtime(for: packages)), in: bottle, metalHUD: metalHUD)
+        let runtime = try prepare(packages, source: bottle.crossover)
+        try setRuntimeConfiguration(runtimeConfiguration(runtime), in: bottle, metalHUD: metalHUD)
         try removeLegacyShortcut(from: bottle)
     }
 
