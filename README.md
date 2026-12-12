@@ -3,8 +3,7 @@
 Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Macs.
 
 > [!WARNING]
-> **Experimental build.** The Silver Palace client reached the title screen and completed the in-game pre-download. Gameplay has not been tested ahead of the December 14, 2026 global launch. [Official launch announcement](https://www.youtube.com/watch?v=oreTsIkfwq0)
-
+> **Experimental build.** The Silver Palace client reached the title screen and completed the in-game pre-download. Gameplay has not been tested ahead of the December 14, 2026 global launch. 
 ## Features
 
 - Rosetta startup crash fix
