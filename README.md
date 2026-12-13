@@ -21,7 +21,7 @@ Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Ma
 - Apple Silicon Mac with macOS 15 or later and Rosetta 2
 - Silver Palace installed in a CrossOver bottle
 
-Tested on CrossOver 26.3.0, build 39832.
+Tested on CrossOver 26.3.0, build 39832. Other 26.3.0 builds require confirmation before installation. If apps fail to start, use **Remove Patch** to restore the previous bottle configuration.
 
 ## Build
 
@@ -38,10 +38,12 @@ To rebuild just the app with an existing signed Wine module, run `bash scripts/p
 ## Install and run
 
 1. Open **DetectiveWine** and select the CrossOver bottle where Silver Palace is installed.
-2. Close the bottle’s apps. To use a different CrossOver copy, click **Choose CrossOver…** and select its .app bundle (build 26.3.0.39832). DetectiveWine remembers the path for this bottle.
+2. Close the bottle’s apps. To use a different CrossOver copy, click **Choose CrossOver…** and select its .app bundle (version 26.3.0). DetectiveWine remembers the path for this bottle.
 3. Click **Install Patch** or **Update Patch**. DetectiveWine configures the selected bottle to use the patched Wine runtime for its apps. Updating removes the shortcut created by older DetectiveWine versions.
 4. Click **Open CrossOver** and use the original **Silver Palace** shortcut in the selected copy.
 5. Click **Start** in the official Silver Palace launcher.
+
+DetectiveWine checks the default launcher location and the installation paths registered in the bottle, including mapped drives. If the launcher is on an external drive, connect it and refresh the bottle list.
 
 DetectiveWine uses the selected bottle directly. Switching copies requires **Update Patch**. Each CrossOver path has its own runtime cache. The selected app is copied and stays unchanged.
 

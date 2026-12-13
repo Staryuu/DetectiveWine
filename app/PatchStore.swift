@@ -40,8 +40,44 @@ struct Bottle: Identifiable {
         nonmutating set { UserDefaults.standard.set(newValue.path, forKey: crossoverKey) }
     }
     var configuration: URL { folder.appendingPathComponent("cxbottle.conf") }
-    var hasGame: Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(Self.launcherFile).path) }
-    static let launcherFile = "drive_c/Program Files/SilverPalaceLauncherGlobal/Launcher.exe"
+    private let launcher: URL?
+
+    init(folder: URL) {
+        self.folder = folder
+        launcher = Self.findLauncher(in: folder)
+    }
+
+    var hasGame: Bool { launcher.map(Self.isFile) ?? false }
+
+    private static func isFile(_ url: URL) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeRegular
+    }
+
+    private static func findLauncher(in folder: URL) -> URL? {
+        let standard = folder.appendingPathComponent("drive_c/Program Files/SilverPalaceLauncherGlobal/Launcher.exe")
+        if isFile(standard) { return standard }
+
+        for file in ["system.reg", "user.reg"] {
+            guard let registry = try? String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8),
+                  let key = registry.range(of: #"\\Uninstall\\SilverPalaceLauncherGlobal]"#, options: .caseInsensitive) else { continue }
+            let rest = registry[key.upperBound...]
+            let section = rest[..<(rest.range(of: "\n[")?.lowerBound ?? rest.endIndex)]
+            for line in section.split(whereSeparator: \.isNewline) {
+                let fields = line.split(separator: "\"")
+                guard fields.count == 3, ["InstallLocation", "InstallPath", "DisplayIcon"].contains(fields[0]),
+                      fields[1] == "=" else { continue }
+                let path = fields[2].replacingOccurrences(of: #"\\"#, with: "/")
+                guard path.range(of: "^[A-Za-z]:/", options: .regularExpression) != nil,
+                      !path.split(separator: "/").contains("..") else { continue }
+                let drive = path.prefix(2).lowercased()
+                let root = folder.appendingPathComponent("dosdevices/" + drive)
+                var candidate = root.appendingPathComponent(String(path.dropFirst(3)))
+                if fields[0] != "DisplayIcon" { candidate.appendPathComponent("Launcher.exe") }
+                if candidate.lastPathComponent.lowercased() == "launcher.exe", isFile(candidate) { return candidate }
+            }
+        }
+        return nil
+    }
 }
 
 enum PatchStore {
@@ -52,7 +88,7 @@ enum PatchStore {
     static let imports = state.appendingPathComponent("Patches")
     static let bundled = Bundle.main.resourceURL!.appendingPathComponent("Patches")
     static let applications = [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")]
-    static let supportedBuild = "26.3.0.39832"
+    static let testedBuild = "26.3.0.39832"
     static let winePath = "Contents/SharedSupport/CrossOver/bin/wine"
     static let menuPath = "Contents/SharedSupport/CrossOver/bin/cxmenu"
     static let wineModules = "Contents/SharedSupport/CrossOver/lib/wine/"
@@ -69,6 +105,10 @@ enum PatchStore {
 
     static func application(_ name: String) -> URL? {
         applications.map { $0.appendingPathComponent(name) }.first { fm.fileExists(atPath: $0.path) }
+    }
+
+    static func accepts(_ build: String?) -> Bool {
+        build?.wholeMatch(of: #/26\.3\.0(\.[0-9]+)?/#) != nil
     }
 
     static func crossoverBuild(_ app: URL) -> String? {
@@ -139,11 +179,12 @@ enum PatchStore {
         (children(bundled) + children(imports)).compactMap { try? read($0) }.sorted { $0.id < $1.id }
     }
 
-    static func runtime(for packages: [PatchPackage], source: URL) throws -> URL {
+    static func runtime(for packages: [PatchPackage], source: URL, build: String) throws -> URL {
+        guard accepts(build) else { throw PatchError("CrossOver 26.3.0 is required.") }
         guard !packages.isEmpty else { throw PatchError("Select at least one patch package.") }
         var modules: [String: String] = [:]
         for package in packages {
-            guard package.manifest.crossoverBuild == supportedBuild else {
+            guard package.manifest.crossoverBuild == testedBuild else {
                 throw PatchError("\(package.manifest.name) targets a different CrossOver build.")
             }
             for module in package.manifest.modules {
@@ -157,7 +198,7 @@ enum PatchStore {
         let modified = try? metal.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         let key = source.path + "\n" + String(modified?.timeIntervalSince1970 ?? 0) + "\n" +
             modules.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
-        return state.appendingPathComponent("Runtimes/\(supportedBuild)-\(digest(Data(key.utf8)))/CrossOver.app")
+        return state.appendingPathComponent("Runtimes/\(build)-\(digest(Data(key.utf8)))/CrossOver.app")
     }
 
     static func patched(_ runtime: URL, packages: [PatchPackage]) -> Bool {
@@ -186,11 +227,11 @@ enum PatchStore {
         }
     }
 
-    static func prepare(_ packages: [PatchPackage], source: URL) throws -> URL {
-        guard crossoverBuild(source) == supportedBuild else {
-            throw PatchError("CrossOver build \(supportedBuild) is required.")
+    static func prepare(_ packages: [PatchPackage], source: URL, build: String) throws -> URL {
+        guard crossoverBuild(source) == build else {
+            throw PatchError("CrossOver changed. Refresh and try again.")
         }
-        let runtime = try runtime(for: packages, source: source)
+        let runtime = try runtime(for: packages, source: source, build: build)
         if patched(runtime, packages: packages) { return runtime }
         let parent = runtime.deletingLastPathComponent()
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
@@ -297,16 +338,16 @@ enum PatchStore {
     }
 
     static func menu(_ bottle: Bottle, _ arguments: [String]) throws {
-        guard crossoverBuild(bottle.crossover) == supportedBuild else { throw PatchError("CrossOver was not found.") }
+        guard accepts(crossoverBuild(bottle.crossover)) else { throw PatchError("CrossOver was not found.") }
         var environment = ProcessInfo.processInfo.environment
         environment["CX_BOTTLE_PATH"] = bottle.folder.deletingLastPathComponent().path
         let tool = bottle.crossover.appendingPathComponent(menuPath)
         try run(tool.path, ["--bottle", bottle.name] + arguments, environment: environment)
     }
 
-    static func install(_ packages: [PatchPackage], in bottle: Bottle, metalHUD: Bool) throws {
+    static func install(_ packages: [PatchPackage], in bottle: Bottle, metalHUD: Bool, build: String) throws {
         guard bottle.hasGame else { throw PatchError("The Silver Palace launcher was not found.") }
-        let runtime = try prepare(packages, source: bottle.crossover)
+        let runtime = try prepare(packages, source: bottle.crossover, build: build)
         try setRuntimeConfiguration(runtimeConfiguration(runtime), in: bottle, metalHUD: metalHUD)
         try removeLegacyShortcut(from: bottle)
     }

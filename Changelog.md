@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.2]
+
+- Detect the Silver Palace launcher in custom folders and on mapped drives using the bottle’s registry.
+- Allow patch installation on other CrossOver 26.3.0 builds after confirmation. Build 39832 remains the tested build.
+- Keep a separate patched runtime for each CrossOver build.
+
 ## [0.1.1]
 
 - Add a **Show Metal HUD** toggle for each CrossOver bottle to display FPS and GPU time.

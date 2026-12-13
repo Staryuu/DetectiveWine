@@ -7,6 +7,29 @@ struct OptionsTest {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let bottle = Bottle(folder: folder)
+        let drive = folder.appendingPathComponent("dosdevices/d:")
+        let games = folder.appendingPathComponent("External/Games/My Silver Palace")
+        let launcher = games.appendingPathComponent("Launcher.exe")
+        try FileManager.default.createDirectory(at: games, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: drive.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: drive, withDestinationURL: folder.appendingPathComponent("External"))
+        try Data().write(to: launcher)
+        let registry = folder.appendingPathComponent("system.reg")
+        let entry = #"""
+        [Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SilverPalaceLauncherGlobal] 123
+        "InstallLocation"="D:\\Games\\My Silver Palace"
+        """#
+        try entry.write(to: registry, atomically: true, encoding: .utf8)
+        let installed = Bottle(folder: folder)
+        assert(installed.hasGame)
+        try entry.replacingOccurrences(of: "SilverPalaceLauncherGlobal", with: "Other").write(to: registry, atomically: true, encoding: .utf8)
+        assert(!Bottle(folder: folder).hasGame)
+        try FileManager.default.removeItem(at: launcher)
+        assert(!installed.hasGame)
+        let standard = folder.appendingPathComponent("drive_c/Program Files/SilverPalaceLauncherGlobal/Launcher.exe")
+        try FileManager.default.createDirectory(at: standard.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: standard)
+        assert(Bottle(folder: folder).hasGame)
         let other = Bottle(folder: folder.appendingPathComponent("Other"))
         let originalSource = other.crossover
         let gptk = folder.appendingPathComponent("CrossOver GPTK.app")
@@ -16,15 +39,21 @@ struct OptionsTest {
         assert(other.crossover == originalSource)
         assert(PatchStore.crossoverBuild(gptk) == nil)
         let module = PatchModule(file: "test.dll", destination: "test.dll", sha256: "abc")
-        let manifest = PatchManifest(id: "test", name: "Test", crossoverBuild: PatchStore.supportedBuild, modules: [module])
+        let manifest = PatchManifest(id: "test", name: "Test", crossoverBuild: PatchStore.testedBuild, modules: [module])
         let packages = [PatchPackage(manifest: manifest, folder: folder)]
-        let stockRuntime = try PatchStore.runtime(for: packages, source: originalSource)
-        let gptkRuntime = try PatchStore.runtime(for: packages, source: bottle.crossover)
+        let stockRuntime = try PatchStore.runtime(for: packages, source: originalSource, build: PatchStore.testedBuild)
+        let gptkRuntime = try PatchStore.runtime(for: packages, source: bottle.crossover, build: PatchStore.testedBuild)
         assert(stockRuntime != gptkRuntime)
+        let alternate = try PatchStore.runtime(for: packages, source: originalSource, build: "26.3.0.40000")
+        assert(alternate != stockRuntime)
+        assert(PatchStore.accepts("26.3.0"))
+        for build in ["26.3.1.39832", "26.3.00.39832", "26.3.0.beta", "26.3.0.1.2"] {
+            assert(!PatchStore.accepts(build))
+        }
         let metal = gptk.appendingPathComponent("Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/D3DMetal.framework/D3DMetal")
         try FileManager.default.createDirectory(at: metal.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data().write(to: metal)
-        let updated = try PatchStore.runtime(for: packages, source: gptk)
+        let updated = try PatchStore.runtime(for: packages, source: gptk, build: PatchStore.testedBuild)
         assert(updated != gptkRuntime)
         let runtime = PatchStore.runtimeConfiguration(gptkRuntime)
         for original in ["[Bottle]\n", "[EnvironmentVariables]\n\"WINEMSYNC\" = \"1\"\n", "[EnvironmentVariables]\r\n\"WINEMSYNC\" = \"1\"\r\n[Wine]\r\n"] {

@@ -78,7 +78,7 @@ struct PatchWindow: View {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
                             Label(bottle?.crossover.lastPathComponent ?? "Select a bottle",
-                                  systemImage: build == PatchStore.supportedBuild ? "checkmark.circle.fill" : "exclamationmark.circle")
+                                  systemImage: build == PatchStore.testedBuild ? "checkmark.circle.fill" : "exclamationmark.circle")
                                 .lineLimit(1).truncationMode(.middle)
                                 .help(bottle?.crossover.path ?? "")
                             Spacer()
@@ -88,8 +88,9 @@ struct PatchWindow: View {
                         if let bottle {
                             Text(bottle.crossover.path).lineLimit(1).truncationMode(.middle)
                                 .font(.caption).foregroundStyle(.secondary)
-                            Text(build == PatchStore.supportedBuild ? "Build \(PatchStore.supportedBuild)" :
-                                    "\(build ?? "CrossOver unavailable") · Requires \(PatchStore.supportedBuild)")
+                            Text(build == PatchStore.testedBuild ? "Build \(PatchStore.testedBuild)" :
+                                    PatchStore.accepts(build) ? "Build \(build ?? "") · Untested" :
+                                    "\(build ?? "CrossOver unavailable") · Requires 26.3.0")
                         }
                         Label(model.patchIsCurrent ? "Patch installed" : model.hasPatch ? "Patch update available" : "Patch available",
                               systemImage: model.patchIsCurrent ? "checkmark.circle.fill" : "wrench")
@@ -140,7 +141,7 @@ struct PatchWindow: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(model.patchIsCurrent || bottle?.hasGame != true ||
                                   !enabled.contains { $0.id == PatchStore.builtInPatchID } ||
-                                  build != PatchStore.supportedBuild)
+                                  !PatchStore.accepts(build))
                 }
             }
             .padding(22)
@@ -196,8 +197,8 @@ struct PatchWindow: View {
         let selected = enabled
         let source = bottle.crossover
         guard !hasLegacyShortcut, installedHUD == model.metalHUD,
-              PatchStore.crossoverBuild(source) == PatchStore.supportedBuild,
-              let runtime = try? PatchStore.runtime(for: selected, source: source) else {
+              let build = PatchStore.crossoverBuild(source),
+              let runtime = try? PatchStore.runtime(for: selected, source: source, build: build) else {
             model.patchIsCurrent = false
             return
         }
@@ -221,8 +222,8 @@ struct PatchWindow: View {
         panel.allowedContentTypes = [.applicationBundle]
         panel.directoryURL = bottle.crossover.deletingLastPathComponent()
         guard panel.runModal() == .OK, let app = panel.url?.resolvingSymlinksInPath() else { return }
-        guard PatchStore.crossoverBuild(app) == PatchStore.supportedBuild else {
-            fail(PatchError("Choose a CrossOver installation with build \(PatchStore.supportedBuild)."))
+        guard PatchStore.accepts(PatchStore.crossoverBuild(app)) else {
+            fail(PatchError("Choose a CrossOver 26.3.0 installation."))
             return
         }
         bottle.crossover = app
@@ -241,11 +242,20 @@ struct PatchWindow: View {
     }
 
     func install() {
-        guard let bottle else { return }
+        guard let bottle, let build = PatchStore.crossoverBuild(bottle.crossover), PatchStore.accepts(build) else { return }
+        if build != PatchStore.testedBuild {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Install on untested CrossOver build \(build)?"
+            alert.informativeText = "The patch was tested on \(PatchStore.testedBuild). Apps in this bottle may fail to start. Use Remove Patch to restore the previous configuration."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Install Anyway")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
         let selectedPackages = enabled
         let metalHUD = model.metalHUD
         perform("Installing patch…") {
-            try PatchStore.install(selectedPackages, in: bottle, metalHUD: metalHUD)
+            try PatchStore.install(selectedPackages, in: bottle, metalHUD: metalHUD, build: build)
         }
     }
 
