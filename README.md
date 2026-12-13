@@ -3,12 +3,14 @@
 Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Macs.
 
 > [!WARNING]
-> **Experimental build.** The Silver Palace client reached the title screen and completed the in-game pre-download. Gameplay has not been tested ahead of the December 14, 2026 global launch. 
+> **Experimental build.** The Silver Palace client reached the title screen and completed the in-game pre-download. Gameplay has not been tested ahead of the December 14, 2026 global launch.
+
 ## Features
 
 - Rosetta startup crash fix
 - Original Silver Palace shortcut support
-- Metal HUD for FPS and GPU timing
+- [Metal HUD](FEATURES.md#metal-hud) for FPS and GPU timing
+- [CPU and GPU display names](FEATURES.md#cpu-and-gpu-display-names) with three optional presets
 - Per-bottle patch installation, updates, and removal
 
 ## Disclaimer
@@ -34,7 +36,6 @@ open build/dist/DetectiveWine.app
 
 To rebuild just the app with signed `ntdll.so` and `winemac.so` in the same directory, run `bash scripts/package-app.sh /path/to/ntdll.so`.
 
-
 ## Install and run
 
 1. Open **DetectiveWine** and select the CrossOver bottle where Silver Palace is installed.
@@ -46,22 +47,6 @@ To rebuild just the app with signed `ntdll.so` and `winemac.so` in the same dire
 DetectiveWine checks the default launcher location and the installation paths registered in the bottle, including mapped drives. If the launcher is on an external drive, connect it and refresh the bottle list.
 
 DetectiveWine uses the selected bottle directly. Switching copies requires **Update Patch**. Each CrossOver path has its own runtime cache. The selected app is copied and stays unchanged.
-
-## CPU and GPU display names
-
-Close the bottle's apps, enable **Mask CPU & GPU**, click **Confirm**, choose a preset, and click **Install Patch** or **Update Patch**. Restart the bottle. Disable the toggle and update again to restore the default names.
-
-| Preset | Wine CPU name | Wine and D3DMetal GPU name |
-| --- | --- | --- |
-| Minimum | Intel Core i7-8700 | NVIDIA GeForce GTX 1060 |
-| Recommended | Intel Core i7-12700 | NVIDIA GeForce RTX 3060 |
-| Extreme | AMD Ryzen Threadripper PRO 9995WX | NVIDIA RTX PRO 6000 Blackwell Workstation Edition |
-
-The preset changes the CPU and GPU names shown in the launcher and may prevent the “System Configuration Notice” warning. Trusted Device on the website still shows `VirtualApple`. The preset applies to all apps in the bottle. RAM, VRAM, hardware IDs and actual capabilities stay unchanged. Wine reports the GPU name through its Mac display driver and WMI. Apps that read CPUID or query hardware directly may show different names. With masking off, Wine keeps the CPU name reported by Rosetta, such as `VirtualApple @ 2.50GHz`.
-
-## Metal HUD
-
-Close the bottle’s apps, select **Show Metal HUD** in DetectiveWine, then click **Install Patch** or **Update Patch**. Restart the bottle to see FPS and GPU time in Metal apps. The setting applies to the entire bottle. To turn it off, clear the checkbox and update the patch again.
 
 ## Remove the patch
 
