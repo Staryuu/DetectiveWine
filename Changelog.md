@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.2b] - Beta
+
+This beta adds **Mask CPU & GPU**. macOS still reports version **0.1.2 (build 3)**.
+
+- Choose **Minimum**, **Recommended**, or **Extreme** to change the CPU and GPU names shown in the Silver Palace launcher. This may prevent the **System Configuration Notice** warning.
+
 ## [0.1.2]
 
 - Detect the Silver Palace launcher in custom folders and on mapped drives using the bottle’s registry.
