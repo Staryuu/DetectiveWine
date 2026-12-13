@@ -58,22 +58,37 @@ struct OptionsTest {
         let runtime = PatchStore.runtimeConfiguration(gptkRuntime)
         for original in ["[Bottle]\n", "[EnvironmentVariables]\n\"WINEMSYNC\" = \"1\"\n", "[EnvironmentVariables]\r\n\"WINEMSYNC\" = \"1\"\r\n[Wine]\r\n"] {
             try original.write(to: bottle.configuration, atomically: true, encoding: .utf8)
-            for enabled in [true, true, false, true] {
-                try PatchStore.setRuntimeConfiguration(runtime, in: bottle, metalHUD: enabled)
-                assert(PatchStore.metalHUD(in: bottle) == enabled)
-                assert(PatchStore.managedConfiguration(in: bottle) == runtime)
+            for preset: HardwarePreset? in [nil, .minimum, .recommended, .extreme, nil, .minimum] {
+                for enabled in [true, true, false] {
+                    let options = PatchOptions(metalHUD: enabled, preset: preset)
+                    try PatchStore.setRuntimeConfiguration(runtime, in: bottle, options: options)
+                    assert(PatchStore.options(in: bottle) == options)
+                    assert(PatchStore.managedConfiguration(in: bottle) == runtime)
+                    if let preset {
+                        let keys = options.settings.map { $0.0 }
+                        assert(keys.suffix(2) == ["DETECTIVEWINE_CPU_NAME", "D3DM_DEVICE_DESCRIPTION"])
+                        assert(options.block.contains(preset.names.cpu) && options.block.contains(preset.names.gpu))
+                    } else {
+                        let config = try String(contentsOf: bottle.configuration, encoding: .utf8)
+                        assert(!config.contains("DETECTIVEWINE_CPU_NAME"))
+                        assert(!config.contains("D3DM_DEVICE_DESCRIPTION"))
+                    }
+                }
             }
             try PatchStore.setRuntimeConfiguration("", in: bottle)
             let restored = try String(contentsOf: bottle.configuration, encoding: .utf8)
             assert(restored == original)
         }
-        let custom = "[EnvironmentVariables]\n\"MTL_HUD_ENABLED\" = \"0\"\n"
-        try custom.write(to: bottle.configuration, atomically: true, encoding: .utf8)
-        do {
-            try PatchStore.setRuntimeConfiguration(runtime, in: bottle, metalHUD: true)
-            assertionFailure("Expected a conflict")
-        } catch is PatchError {}
-        let unchanged = try String(contentsOf: bottle.configuration, encoding: .utf8)
-        assert(unchanged == custom)
+        let options = PatchOptions(metalHUD: true, preset: .recommended)
+        for (key, _) in options.settings {
+            let custom = "[EnvironmentVariables]\n\"\(key)\" = \"0\"\n"
+            try custom.write(to: bottle.configuration, atomically: true, encoding: .utf8)
+            do {
+                try PatchStore.setRuntimeConfiguration(runtime, in: bottle, options: options)
+                assertionFailure("Expected a conflict")
+            } catch is PatchError {}
+            let unchanged = try String(contentsOf: bottle.configuration, encoding: .utf8)
+            assert(unchanged == custom)
+        }
     }
 }

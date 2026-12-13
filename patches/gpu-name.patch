@@ -1,0 +1,19 @@
+--- a/dlls/winemac.drv/display.c
++++ b/dlls/winemac.drv/display.c
+@@ -1088,6 +1088,7 @@
+     struct macdrv_gpu *gpus, *gpu;
+     INT gpu_count, adapter_count, monitor_count, mode_count;
+     DEVMODEW *modes;
++    const char *name = getenv("D3DM_DEVICE_DESCRIPTION");
+ 
+     /* Initialize GPUs */
+     if (macdrv_get_gpus(&gpus, &gpu_count))
+@@ -1106,7 +1107,7 @@
+             .subsystem = gpu->subsys_id,
+             .revision = gpu->revision_id,
+         };
+-        device_manager->add_gpu(gpu->name, &pci_id, NULL, param);
++        device_manager->add_gpu(name && *name ? name : gpu->name, &pci_id, NULL, param);
+ 
+         /* Initialize adapters */
+         if (macdrv_get_adapters(gpu->id, &adapters, &adapter_count)) break;

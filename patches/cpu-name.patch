@@ -1,0 +1,26 @@
+--- a/dlls/ntdll/unix/system.c
++++ b/dlls/ntdll/unix/system.c
+@@ -360,6 +360,9 @@
+ static void init_cpu_model(void)
+ {
+     unsigned int regs[4];
++#ifdef __APPLE__
++    const char *mask = getenv( "DETECTIVEWINE_CPU_NAME" );
++#endif
+ 
+     do_cpuid( 0x00000000, 0, regs );  /* get standard cpuid level and vendor name */
+     memcpy( cpu_vendor, &regs[1], sizeof(unsigned int) );
+@@ -386,6 +389,13 @@
+         p += sizeof(regs);
+         *p = 0;
+     }
++#ifdef __APPLE__
++    if (mask && *mask && strlen(mask) < sizeof(cpu_name))
++    {
++        memset( cpu_name, 0, sizeof(cpu_name) );
++        memcpy( cpu_name, mask, strlen(mask) );
++    }
++#endif
+ }
+ 
+ static ULONGLONG get_cpu_features(void)

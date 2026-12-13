@@ -80,6 +80,49 @@ struct Bottle: Identifiable {
     }
 }
 
+enum HardwarePreset: String, CaseIterable {
+    case minimum = "Minimum", recommended = "Recommended", extreme = "Extreme"
+
+    var names: (cpu: String, gpu: String) {
+        switch self {
+        case .minimum: ("Intel Core i7-8700", "NVIDIA GeForce GTX 1060")
+        case .recommended: ("Intel Core i7-12700", "NVIDIA GeForce RTX 3060")
+        case .extreme: ("AMD Ryzen Threadripper PRO 9995WX", "NVIDIA RTX PRO 6000 Blackwell Workstation Edition")
+        }
+    }
+}
+
+struct PatchOptions: Equatable {
+    var metalHUD = false
+    var preset: HardwarePreset?
+
+    var settings: [(String, String)] {
+        var values = metalHUD ? [("MTL_HUD_ENABLED", "1")] : []
+        if let names = preset?.names {
+            values += [("DETECTIVEWINE_CPU_NAME", names.cpu), ("D3DM_DEVICE_DESCRIPTION", names.gpu)]
+        }
+        return values
+    }
+
+    var block: String {
+        guard !settings.isEmpty else { return "" }
+        let lines = settings.map { "\"\($0.0)\" = \"\($0.1)\"" }.joined(separator: "\n")
+        return "\n; DetectiveWine options\n\(lines)\n; End DetectiveWine options\n"
+    }
+
+    static func read(_ text: String) -> PatchOptions? {
+        guard text.contains("; DetectiveWine options") else { return PatchOptions() }
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        for preset in [nil] + HardwarePreset.allCases.map(Optional.some) {
+            for hud in [false, true] {
+                let options = PatchOptions(metalHUD: hud, preset: preset)
+                if !options.block.isEmpty && normalized.contains(options.block) { return options }
+            }
+        }
+        return nil
+    }
+}
+
 enum PatchStore {
     static let fm = FileManager.default
     static let home = fm.homeDirectoryForCurrentUser
@@ -281,16 +324,13 @@ enum PatchStore {
             .replacingOccurrences(of: "\n[Wine]\n", with: "\n")
     }
 
-    static let hudBlock = "\n; DetectiveWine options\n\"MTL_HUD_ENABLED\" = \"1\"\n; End DetectiveWine options\n"
-
-    static func metalHUD(in bottle: Bottle) -> Bool? {
+    static func options(in bottle: Bottle) -> PatchOptions? {
         guard let text = try? String(contentsOf: bottle.configuration, encoding: .utf8),
               !text.contains(graphicsMarker) else { return nil }
-        guard text.contains("; DetectiveWine options") else { return false }
-        return text.replacingOccurrences(of: "\r\n", with: "\n").contains(hudBlock) ? true : nil
+        return PatchOptions.read(text)
     }
 
-    static func setRuntimeConfiguration(_ block: String, in bottle: Bottle, metalHUD: Bool = false) throws {
+    static func setRuntimeConfiguration(_ block: String, in bottle: Bottle, options: PatchOptions = .init()) throws {
         let file = bottle.configuration
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else {
@@ -302,19 +342,21 @@ enum PatchStore {
             original.contains("\r\n") ? text.replacingOccurrences(of: "\n", with: "\r\n") : text
         }
         let environmentHeader = "\n[EnvironmentVariables] ; DetectiveWine"
-        let standalone = formatted(environmentHeader + hudBlock)
-        if updated.hasSuffix(standalone) {
-            updated.removeLast(standalone.count)
-        } else {
-            updated = updated.replacingOccurrences(of: formatted(hudBlock), with: "")
+        if let old = PatchOptions.read(original), !old.block.isEmpty {
+            let standalone = formatted(environmentHeader + old.block)
+            if updated.hasSuffix(standalone) {
+                updated.removeLast(standalone.count)
+            } else {
+                updated = updated.replacingOccurrences(of: formatted(old.block), with: "")
+            }
         }
         updated = configPattern.stringByReplacingMatches(in: updated, range: NSRange(updated.startIndex..., in: updated), withTemplate: "")
         updated = graphicsPattern.stringByReplacingMatches(in: updated, range: NSRange(updated.startIndex..., in: updated), withTemplate: "")
         guard !updated.contains(configMarker), !updated.contains(graphicsMarker), !updated.contains("; DetectiveWine options") else {
             throw PatchError("The DetectiveWine settings in the bottle configuration were edited.")
         }
-        if metalHUD, updated.range(of: #"(?im)^\h*"?MTL_HUD_ENABLED"?\h*="#, options: .regularExpression) != nil {
-            throw PatchError("MTL_HUD_ENABLED is already configured in this bottle.")
+        for (key, _) in options.settings where updated.range(of: #"(?im)^\h*"?\#(key)"?\h*="#, options: .regularExpression) != nil {
+            throw PatchError("\(key) is already configured in this bottle.")
         }
         func insert(_ settings: String, section: NSRegularExpression, header: String) {
             guard !settings.isEmpty else { return }
@@ -323,7 +365,7 @@ enum PatchStore {
             updated.insert(contentsOf: formatted(range == nil ? header + settings : settings), at: range?.upperBound ?? updated.endIndex)
         }
         insert(block, section: wineSection, header: "\n[Wine]")
-        if metalHUD { insert(hudBlock, section: environmentSection, header: environmentHeader) }
+        insert(options.block, section: environmentSection, header: environmentHeader)
         if updated != original {
             try updated.write(to: file, atomically: true, encoding: .utf8)
         }
@@ -345,10 +387,10 @@ enum PatchStore {
         try run(tool.path, ["--bottle", bottle.name] + arguments, environment: environment)
     }
 
-    static func install(_ packages: [PatchPackage], in bottle: Bottle, metalHUD: Bool, build: String) throws {
+    static func install(_ packages: [PatchPackage], in bottle: Bottle, options: PatchOptions, build: String) throws {
         guard bottle.hasGame else { throw PatchError("The Silver Palace launcher was not found.") }
         let runtime = try prepare(packages, source: bottle.crossover, build: build)
-        try setRuntimeConfiguration(runtimeConfiguration(runtime), in: bottle, metalHUD: metalHUD)
+        try setRuntimeConfiguration(runtimeConfiguration(runtime), in: bottle, options: options)
         try removeLegacyShortcut(from: bottle)
     }
 

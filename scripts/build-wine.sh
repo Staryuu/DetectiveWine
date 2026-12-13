@@ -21,7 +21,7 @@ fi
 printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 -c
 [[ -f sources/wine/configure ]] || tar xzf "$archive" sources/wine
 
-for source_patch in "$root/patches/rosetta-register-nop.patch" "$root/patches/local-wine-loader.patch"; do
+for source_patch in "$root/patches/rosetta-register-nop.patch" "$root/patches/local-wine-loader.patch" "$root/patches/cpu-name.patch" "$root/patches/gpu-name.patch"; do
     if ! patch -d sources/wine -p1 -R -f --dry-run < "$source_patch" >/dev/null 2>&1; then
         patch -d sources/wine -p1 -f < "$source_patch"
     fi
@@ -35,13 +35,16 @@ if [[ ! -f Makefile ]]; then
         --without-sdl --without-vulkan --without-krb5 --without-gstreamer --without-gphoto \
         --without-sane --without-pcap --without-usb --without-cups --without-coreaudio
 fi
-make -j "$(sysctl -n hw.ncpu 2>/dev/null || echo 4)" dlls/ntdll/ntdll.so
+# win32u is only a link dependency. CrossOver supplies the runtime copy.
+make 'CFLAGS=-O2 -DSONAME_LIBVULKAN=\"libMoltenVK.dylib\"' dlls/win32u/vulkan.o
+make -j "$(sysctl -n hw.ncpu 2>/dev/null || echo 4)" dlls/ntdll/ntdll.so dlls/winemac.drv/winemac.so
 
 cd ..
 mkdir -p payload
-replacement="$PWD/payload/ntdll.so"
-cp obj/dlls/ntdll/ntdll.so "$replacement"
-install_name_tool -add_rpath '@loader_path/../../../lib64' "$replacement"
-codesign --force --sign - "$replacement"
-codesign --verify "$replacement"
-bash "$root/scripts/package-app.sh" "$replacement" "$PWD/dist"
+for module in obj/dlls/ntdll/ntdll.so obj/dlls/winemac.drv/winemac.so; do
+    replacement="payload/$(basename "$module")"
+    cp "$module" "$replacement"
+    install_name_tool -add_rpath '@loader_path/../../../lib64' "$replacement"
+    codesign --force --sign - "$replacement"
+done
+bash "$root/scripts/package-app.sh" "$PWD/payload/ntdll.so" "$PWD/dist"

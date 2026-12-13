@@ -4,7 +4,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 module="${1:?Usage: bash scripts/package-app.sh /path/to/signed/ntdll.so}"
 destination="${2:-$root/build/dist}"
+driver="$(dirname "$module")/winemac.so"
 codesign --verify "$module"
+codesign --verify "$driver"
+driver_checksum="$(shasum -a 256 < "$driver" | cut -d ' ' -f 1)"
 checksum="$(shasum -a 256 < "$module" | cut -d ' ' -f 1)"
 mkdir -p "$destination"
 cd "$destination"
@@ -26,6 +29,7 @@ if [[ -n "${DETECTIVEWINE_VERSION:-}" ]]; then
 fi
 cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$root/patches/COPYING.LIB" "$built_app/Contents/Resources/"
 cp "$module" "$patch/ntdll.so"
+cp "$driver" "$patch/winemac.so"
 printf '{
   "id": "rosetta-register-nop",
   "name": "Rosetta Register NOP",
@@ -34,8 +38,12 @@ printf '{
     "file": "ntdll.so",
     "destination": "Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/ntdll.so",
     "sha256": "%s"
+  }, {
+    "file": "winemac.so",
+    "destination": "Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/winemac.so",
+    "sha256": "%s"
   }]
-}\n' "$checksum" > "$patch/manifest.json"
+}\n' "$checksum" "$driver_checksum" > "$patch/manifest.json"
 codesign --force --sign - "$built_app"
 codesign --verify "$built_app"
 mv "$built_app" "$app"

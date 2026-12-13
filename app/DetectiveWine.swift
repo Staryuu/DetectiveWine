@@ -9,7 +9,7 @@ struct DetectiveWine: App {
             PatchWindow()
                 .frame(minWidth: 700, minHeight: 450)
         }
-        .defaultSize(width: 810, height: 510)
+        .defaultSize(width: 810, height: 570)
     }
 }
 
@@ -19,9 +19,10 @@ final class PatchViewState: ObservableObject {
     @Published var selectedBottle: Bottle.ID?
     @Published var packages: [PatchPackage] = []
     @Published var selectedPatches: Set<String> = []
-    @Published var metalHUD = false
+    @Published var options = PatchOptions()
     @Published var hasPatch = false
     @Published var patchIsCurrent = false
+    @Published var showMaskConfirmation = false
     @Published var showRemoveConfirmation = false
     @Published var operation: String?
     @Published var errorMessage = ""
@@ -102,7 +103,25 @@ struct PatchWindow: View {
                     Text("Install Silver Palace in this bottle through CrossOver first.").foregroundStyle(.secondary)
                 }
                 if bottle?.hasGame == true {
-                    Toggle("Show Metal HUD (FPS and GPU time)", isOn: $model.metalHUD)
+                    Toggle("Show Metal HUD (FPS and GPU time)", isOn: $model.options.metalHUD)
+                    Toggle("Mask CPU & GPU", isOn: Binding(
+                        get: { model.options.preset != nil },
+                        set: { enabled in
+                            if enabled { model.showMaskConfirmation = true }
+                            else { model.options.preset = nil }
+                        }
+                    ))
+                    if let preset = model.options.preset {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Picker("Preset", selection: $model.options.preset) {
+                                ForEach(HardwarePreset.allCases, id: \.self) { item in
+                                    Text(item.rawValue).tag(Optional(item))
+                                }
+                            }
+                            Text("\(preset.names.cpu) · \(preset.names.gpu)")
+                        }
+                        .font(.callout)
+                    }
                     Text("Applies to all apps in this bottle after installing or updating the patch. Restart the bottle to apply changes.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -149,8 +168,14 @@ struct PatchWindow: View {
         }
         .disabled(model.operation != nil)
         .onAppear { refresh(initial: true) }
-        .onChange(of: model.selectedBottle) { loadMetalHUD() }
-        .onChange(of: model.metalHUD) { checkPatch() }
+        .onChange(of: model.selectedBottle) { loadOptions() }
+        .onChange(of: model.options) { checkPatch() }
+        .alert("Enable Mask CPU & GPU?", isPresented: $model.showMaskConfirmation) {
+            Button("Confirm") { model.options.preset = .minimum }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This changes only the CPU and GPU names displayed in the launcher and may prevent the “System Configuration Notice” warning. Trusted Device on the website still shows VirtualApple.")
+        }
         .confirmationDialog("Remove the patch from this bottle?", isPresented: $model.showRemoveConfirmation) {
             Button("Remove Patch", role: .destructive) { remove() }
             Button("Cancel", role: .cancel) {}
@@ -176,11 +201,11 @@ struct PatchWindow: View {
         }
         model.packages = PatchStore.packages()
         if initial { model.selectedPatches = Set(savedSelection.split(separator: ",").map(String.init)) }
-        loadMetalHUD()
+        loadOptions()
     }
 
-    func loadMetalHUD() {
-        model.metalHUD = bottle.flatMap { PatchStore.metalHUD(in: $0) } ?? false
+    func loadOptions() {
+        model.options = bottle.flatMap { PatchStore.options(in: $0) } ?? PatchOptions()
         checkPatch()
     }
 
@@ -192,11 +217,11 @@ struct PatchWindow: View {
         }
         let configuration = PatchStore.managedConfiguration(in: bottle)
         let hasLegacyShortcut = PatchStore.managedScript(in: bottle) != nil
-        let installedHUD = PatchStore.metalHUD(in: bottle)
-        model.hasPatch = configuration != nil || hasLegacyShortcut || installedHUD != false
+        let installedOptions = PatchStore.options(in: bottle)
+        model.hasPatch = configuration != nil || hasLegacyShortcut || installedOptions != PatchOptions()
         let selected = enabled
         let source = bottle.crossover
-        guard !hasLegacyShortcut, installedHUD == model.metalHUD,
+        guard !hasLegacyShortcut, installedOptions == model.options,
               let build = PatchStore.crossoverBuild(source),
               let runtime = try? PatchStore.runtime(for: selected, source: source, build: build) else {
             model.patchIsCurrent = false
@@ -253,9 +278,9 @@ struct PatchWindow: View {
             guard alert.runModal() == .alertSecondButtonReturn else { return }
         }
         let selectedPackages = enabled
-        let metalHUD = model.metalHUD
+        let options = model.options
         perform("Installing patch…") {
-            try PatchStore.install(selectedPackages, in: bottle, metalHUD: metalHUD, build: build)
+            try PatchStore.install(selectedPackages, in: bottle, options: options, build: build)
         }
     }
 
@@ -281,7 +306,7 @@ struct PatchWindow: View {
         Task {
             do {
                 try await Task.detached { try work() }.value
-                loadMetalHUD()
+                loadOptions()
             } catch {
                 checkPatch()
                 fail(error)
