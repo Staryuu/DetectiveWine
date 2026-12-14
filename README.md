@@ -3,7 +3,7 @@
 Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Macs.
 
 > [!WARNING]
-> **Experimental build.** The Silver Palace client reached the title screen and completed the in-game pre-download. Gameplay has not been tested ahead of the December 14, 2026 global launch.
+> **Experimental build.** Silver Palace ran in-game on an Apple M3 Pro with graphics set to **Ultra**. [View the in-game screenshot](#preview).
 
 ## Features
 
@@ -53,6 +53,10 @@ DetectiveWine uses the selected bottle directly. Switching copies requires **Upd
 Close the bottle’s apps, select its bottle in DetectiveWine, and click **Remove Patch** to restore the previous Wine configuration.
 
 ## Preview
+
+Silver Palace on **M3 Pro** with **Ultra** graphics. The Metal HUD shows **42.35 FPS** at **1512 × 982** at the moment of capture.
+
+![Silver Palace running on M3 Pro with the Metal HUD visible in the upper right](docs/images/silver-palace-m3-pro-ultra.png)
 
 Silver Palace **1.0.0.17** on Apple Silicon after the in-game pre-download.
 
