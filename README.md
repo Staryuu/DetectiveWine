@@ -9,6 +9,9 @@ Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Ma
 
 - Rosetta startup crash fix
 - Original Silver Palace shortcut support
+- [Disable Internal Browser](FEATURES.md#disable-internal-browser) for Silver Palace
+  - **Pros** — Removes three browser processes that used about 1 GB combined in testing, including compressed memory. Graphics settings stay unchanged.
+  - **Cons** — Gacha history becomes unavailable. Other in-game web pages may also stop working. Actual RAM savings vary.
 - [Metal HUD](FEATURES.md#metal-hud) for FPS and GPU timing
 - [CPU and GPU display names](FEATURES.md#cpu-and-gpu-display-names) with three optional presets
 - Per-bottle patch installation, updates, and removal

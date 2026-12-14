@@ -1,0 +1,35 @@
+--- a/dlls/ntdll/unix/loadorder.c
++++ b/dlls/ntdll/unix/loadorder.c
+@@ -59,6 +59,7 @@
+ static HANDLE app_key;
+ static BOOL init_done;
+ static BOOL main_exe_loaded;
++static BOOL disable_cef;
+ 
+ 
+ /***************************************************************************
+@@ -379,8 +380,11 @@
+ void set_load_order_app_name( const WCHAR *app_name )
+ {
+     const WCHAR *p;
++    const char *flag = getenv( "DETECTIVEWINE_DISABLE_CEF" );
+ 
+     if ((p = wcsrchr( app_name, '\\' ))) app_name = p + 1;
++
++    disable_cef = flag && !strcmp( flag, "1" ) && !wcsicmp( app_name, u"SilverPalaceClient-Win64-Shipping.exe" );
+     app_key = open_app_key( app_name );
+     main_exe_loaded = TRUE;
+ }
+@@ -428,6 +432,12 @@
+     remove_dll_ext( module + 1 );
+     basename = get_basename( module + 1 );
+ 
++    if (disable_cef && !wcsicmp( basename, u"libcef" ))
++    {
++        ret = LO_DISABLED;
++        goto done;
++    }
++
+     /* first explicit module name */
+     if ((ret = get_load_order_value( std_key, app_key, module+1 )) != LO_INVALID)
+         goto done;

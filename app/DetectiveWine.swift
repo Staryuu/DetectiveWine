@@ -9,7 +9,7 @@ struct DetectiveWine: App {
             PatchWindow()
                 .frame(minWidth: 700, minHeight: 450)
         }
-        .defaultSize(width: 810, height: 570)
+        .defaultSize(width: 810, height: 620)
     }
 }
 
@@ -103,6 +103,15 @@ struct PatchWindow: View {
                     Text("Install Silver Palace in this bottle through CrossOver first.").foregroundStyle(.secondary)
                 }
                 if bottle?.hasGame == true {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Disable Internal Browser (may save ~1 GB RAM)", isOn: $model.options.disableBrowser)
+                            .help("The three browser processes used about 1 GB including compressed memory. Actual RAM savings vary.")
+                        if model.options.disableBrowser {
+                            Label("Gacha history will be unavailable. Other in-game web pages may stop working.",
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     Toggle("Show Metal HUD (FPS and GPU time)", isOn: $model.options.metalHUD)
                     Toggle("Mask CPU & GPU", isOn: Binding(
                         get: { model.options.preset != nil },
@@ -122,7 +131,7 @@ struct PatchWindow: View {
                         }
                         .font(.callout)
                     }
-                    Text("Applies to all apps in this bottle after installing or updating the patch. Restart the bottle to apply changes.")
+                    Text("The browser setting applies only to Silver Palace. The HUD and hardware names apply to all apps in this bottle. Restart the bottle after installing or updating.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if !optionalPackages.isEmpty {

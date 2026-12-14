@@ -21,7 +21,7 @@ fi
 printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 -c
 [[ -f sources/wine/configure ]] || tar xzf "$archive" sources/wine
 
-for source_patch in "$root/patches/rosetta-register-nop.patch" "$root/patches/local-wine-loader.patch" "$root/patches/cpu-name.patch" "$root/patches/gpu-name.patch"; do
+for source_patch in "$root/patches/rosetta-register-nop.patch" "$root/patches/local-wine-loader.patch" "$root/patches/cpu-name.patch" "$root/patches/gpu-name.patch" "$root/patches/disable-browser.patch"; do
     if ! patch -d sources/wine -p1 -R -f --dry-run < "$source_patch" >/dev/null 2>&1; then
         patch -d sources/wine -p1 -f < "$source_patch"
     fi

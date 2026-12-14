@@ -94,10 +94,12 @@ enum HardwarePreset: String, CaseIterable {
 
 struct PatchOptions: Equatable {
     var metalHUD = false
+    var disableBrowser = false
     var preset: HardwarePreset?
 
     var settings: [(String, String)] {
         var values = metalHUD ? [("MTL_HUD_ENABLED", "1")] : []
+        if disableBrowser { values.append(("DETECTIVEWINE_DISABLE_CEF", "1")) }
         if let names = preset?.names {
             values += [("DETECTIVEWINE_CPU_NAME", names.cpu), ("D3DM_DEVICE_DESCRIPTION", names.gpu)]
         }
@@ -115,8 +117,10 @@ struct PatchOptions: Equatable {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
         for preset in [nil] + HardwarePreset.allCases.map(Optional.some) {
             for hud in [false, true] {
-                let options = PatchOptions(metalHUD: hud, preset: preset)
-                if !options.block.isEmpty && normalized.contains(options.block) { return options }
+                for disableBrowser in [false, true] {
+                    let options = PatchOptions(metalHUD: hud, disableBrowser: disableBrowser, preset: preset)
+                    if !options.block.isEmpty && normalized.contains(options.block) { return options }
+                }
             }
         }
         return nil
