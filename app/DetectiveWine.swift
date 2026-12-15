@@ -9,7 +9,7 @@ struct DetectiveWine: App {
             PatchWindow()
                 .frame(minWidth: 700, minHeight: 450)
         }
-        .defaultSize(width: 810, height: 620)
+        .defaultSize(width: 810, height: 670)
     }
 }
 
@@ -75,86 +75,66 @@ struct PatchWindow: View {
                     Text("DetectiveWine").font(.largeTitle.bold())
                     Text("Patch for Silver Palace").font(.title3).foregroundStyle(.secondary)
                 }
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack {
-                            Label(bottle?.crossover.lastPathComponent ?? "Select a bottle",
-                                  systemImage: build == PatchStore.testedBuild ? "checkmark.circle.fill" : "exclamationmark.circle")
-                                .lineLimit(1).truncationMode(.middle)
-                                .help(bottle?.crossover.path ?? "")
-                            Spacer()
-                            Button("Choose CrossOver…") { chooseCrossOver() }
-                                .disabled(bottle == nil)
-                        }
-                        if let bottle {
-                            Text(bottle.crossover.path).lineLimit(1).truncationMode(.middle)
-                                .font(.caption).foregroundStyle(.secondary)
-                            Text(build == PatchStore.testedBuild ? "Build \(PatchStore.testedBuild)" :
-                                    PatchStore.accepts(build) ? "Build \(build ?? "") · Untested" :
-                                    "\(build ?? "CrossOver unavailable") · Requires 26.3.0")
-                        }
-                        Label(model.patchIsCurrent ? "Patch installed" : model.hasPatch ? "Patch update available" : "Patch available",
-                              systemImage: model.patchIsCurrent ? "checkmark.circle.fill" : "wrench")
-                    }
-                    .font(.callout)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if let bottle, !bottle.hasGame {
-                    Text("Install Silver Palace in this bottle through CrossOver first.").foregroundStyle(.secondary)
-                }
-                if bottle?.hasGame == true {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Toggle("Disable Internal Browser (may save ~1 GB RAM)", isOn: $model.options.disableBrowser)
-                            .help("The three browser processes used about 1 GB including compressed memory. Actual RAM savings vary.")
-                        if model.options.disableBrowser {
-                            Label("Gacha history will be unavailable. Other in-game web pages may stop working.",
-                                  systemImage: "exclamationmark.triangle.fill")
-                                .font(.callout).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    Toggle("Show Metal HUD (FPS and GPU time)", isOn: $model.options.metalHUD)
-                    Toggle("Mask CPU & GPU", isOn: Binding(
-                        get: { model.options.preset != nil },
-                        set: { enabled in
-                            if enabled { model.showMaskConfirmation = true }
-                            else { model.options.preset = nil }
-                        }
-                    ))
-                    if let preset = model.options.preset {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Picker("Preset", selection: $model.options.preset) {
-                                ForEach(HardwarePreset.allCases, id: \.self) { item in
-                                    Text(item.rawValue).tag(Optional(item))
+                TabView {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            GroupBox {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    HStack {
+                                        Label(bottle?.crossover.lastPathComponent ?? "Select a bottle",
+                                              systemImage: build == PatchStore.testedBuild ? "checkmark.circle.fill" : "exclamationmark.circle")
+                                            .lineLimit(1).truncationMode(.middle)
+                                            .help(bottle?.crossover.path ?? "")
+                                        Spacer()
+                                        Button("Choose CrossOver…") { chooseCrossOver() }
+                                            .disabled(bottle == nil)
+                                    }
+                                    if let bottle {
+                                        Text(bottle.crossover.path).lineLimit(1).truncationMode(.middle)
+                                            .font(.caption).foregroundStyle(.secondary)
+                                        Text(build == PatchStore.testedBuild ? "Build \(PatchStore.testedBuild)" :
+                                                PatchStore.accepts(build) ? "Build \(build ?? "") · Untested" :
+                                                "\(build ?? "CrossOver unavailable") · Requires 26.3.0")
+                                    }
+                                    Label(model.patchIsCurrent ? "Patch installed" : model.hasPatch ? "Patch update available" : "Patch available",
+                                          systemImage: model.patchIsCurrent ? "checkmark.circle.fill" : "wrench")
                                 }
+                                .font(.callout)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            Text("\(preset.names.cpu) · \(preset.names.gpu)")
-                        }
-                        .font(.callout)
-                    }
-                    Text("The browser setting applies only to Silver Palace. The HUD and hardware names apply to all apps in this bottle. Restart the bottle after installing or updating.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if !optionalPackages.isEmpty {
-                    DisclosureGroup("Installed Patch Packages") {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ForEach(optionalPackages) { package in
-                                    Toggle(package.manifest.name, isOn: Binding(
-                                        get: { model.selectedPatches.contains(package.id) },
-                                        set: { value in
-                                            if value { model.selectedPatches.insert(package.id) } else { model.selectedPatches.remove(package.id) }
-                                            savedSelection = model.selectedPatches.sorted().joined(separator: ",")
-                                            checkPatch()
+                            if let bottle, !bottle.hasGame {
+                                Text("Install Silver Palace in this bottle through CrossOver first.").foregroundStyle(.secondary)
+                            }
+                            if !optionalPackages.isEmpty {
+                                DisclosureGroup("Installed Patch Packages") {
+                                    ScrollView {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            ForEach(optionalPackages) { package in
+                                                Toggle(package.manifest.name, isOn: Binding(
+                                                    get: { model.selectedPatches.contains(package.id) },
+                                                    set: { value in
+                                                        if value { model.selectedPatches.insert(package.id) } else { model.selectedPatches.remove(package.id) }
+                                                        savedSelection = model.selectedPatches.sorted().joined(separator: ",")
+                                                        checkPatch()
+                                                    }
+                                                ))
+                                            }
                                         }
-                                    ))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .frame(maxHeight: 105)
                                 }
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Text("Close all apps in this bottle before applying changes. Use Additional for optional settings.")
+                                .font(.callout).foregroundStyle(.secondary)
                         }
-                        .frame(maxHeight: 105)
+                        .padding(14)
                     }
+                    .tabItem { Text("Patch") }
+
+                    additionalOptions
+                        .tabItem { Text("Additional") }
                 }
-                Spacer(minLength: 0)
                 HStack {
                     if let operation = model.operation {
                         ProgressView().controlSize(.small)
@@ -195,6 +175,65 @@ struct PatchWindow: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(model.errorMessage)
+        }
+    }
+
+    private var additionalOptions: some View {
+        ScrollView {
+            if bottle?.hasGame == true {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Silver Palace").font(.headline)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Disable Internal Browser (may save ~1 GB RAM)", isOn: $model.options.disableBrowser)
+                            .help("The three browser processes used about 1 GB including compressed memory. Actual RAM savings vary.")
+                        if model.options.disableBrowser {
+                            Label("Gacha history will be unavailable. Other in-game web pages may stop working.",
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Auto Close Launcher (may save ~650 MB)", isOn: $model.options.autoCloseLauncher)
+                            .help("Asks the Silver Palace launcher to quit after 30 seconds. The estimate includes compressed memory.")
+                        if model.options.autoCloseLauncher {
+                            Text("Requests a normal exit 30 seconds after the game starts. Reopen the launcher to play again.")
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Divider()
+                    Text("All apps in this bottle").font(.headline)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Optimize GPU Memory (4 GiB)", isOn: $model.options.optimizeGPU)
+                        Text("Reports a 4 GiB local budget to D3DMetal apps. Silver Palace used about 900 MB less graphics memory in testing. Texture quality may vary.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Toggle("Show Metal HUD (FPS and GPU time)", isOn: $model.options.metalHUD)
+                    Toggle("Mask CPU & GPU", isOn: Binding(
+                        get: { model.options.preset != nil },
+                        set: { enabled in
+                            if enabled { model.showMaskConfirmation = true }
+                            else { model.options.preset = nil }
+                        }
+                    ))
+                    if let preset = model.options.preset {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Picker("Preset", selection: $model.options.preset) {
+                                ForEach(HardwarePreset.allCases, id: \.self) { item in
+                                    Text(item.rawValue).tag(Optional(item))
+                                }
+                            }
+                            Text("\(preset.names.cpu) · \(preset.names.gpu)")
+                        }
+                        .font(.callout)
+                    }
+                    Text("Restart the bottle after applying changes.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+            } else {
+                Text("Select a bottle with Silver Palace installed.").padding()
+            }
         }
     }
 

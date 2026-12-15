@@ -1,0 +1,98 @@
+--- a/dlls/winemac.drv/event.c
++++ b/dlls/winemac.drv/event.c
+@@ -506,6 +506,60 @@
+     return pfd.revents;
+ }
+ 
++static DWORD launcher_timer;
++static LONG launcher_pending;
++
++void macdrv_schedule_launcher_close(void)
++{
++    launcher_timer = NtGetTickCount();
++    launcher_pending = 1;
++}
++
++static SYSTEM_PROCESS_INFORMATION *find_process(void *list, HANDLE pid)
++{
++    SYSTEM_PROCESS_INFORMATION *entry = list;
++
++    while (entry->UniqueProcessId != pid)
++    {
++        if (!entry->NextEntryOffset) return NULL;
++        entry = (SYSTEM_PROCESS_INFORMATION *)((char *)entry + entry->NextEntryOffset);
++    }
++    return entry;
++}
++
++static void close_silver_palace_launcher(void)
++{
++    SYSTEM_PROCESS_INFORMATION *list, *game, *parent;
++    ULONG size = 0, count, i;
++    HWND *windows;
++    DWORD pid;
++
++    NtQuerySystemInformation(SystemProcessInformation, NULL, 0, &size);
++    if (!size || !(list = malloc(size))) return;
++    if (NtQuerySystemInformation(SystemProcessInformation, list, size, &size)) goto done;
++
++    /* The official launcher can start the game through SilverPalaceClient.exe. */
++    game = find_process(list, NtCurrentTeb()->ClientId.UniqueProcess);
++    if (!game) goto done;
++    parent = find_process(list, game->ParentProcessId);
++    if (parent && !wcsicmp(parent->ProcessName.Buffer, u"SilverPalaceClient.exe"))
++        parent = find_process(list, parent->ParentProcessId);
++    if (!parent || wcsicmp(parent->ProcessName.Buffer, u"SilverPalaceLauncherGlobal.exe") ||
++        parent->CreationTime.QuadPart > game->CreationTime.QuadPart) goto done;
++
++    if (NtUserBuildHwndList(0, 0, FALSE, TRUE, 0, 0, NULL, &count) != STATUS_BUFFER_TOO_SMALL ||
++        !(windows = malloc(count * sizeof(*windows)))) goto done;
++    if (!NtUserBuildHwndList(0, 0, FALSE, TRUE, 0, count, windows, &count))
++    {
++        for (i = 0; i + 1 < count; i++)
++            if (NtUserGetWindowThread(windows[i], &pid) && pid == HandleToULong(parent->UniqueProcessId))
++                NtUserPostMessage(windows[i], WM_CLOSE, 0, 0);
++    }
++    free(windows);
++done:
++    free(list);
++}
++
+ /***********************************************************************
+  *              ProcessEvents   (MACDRV.@)
+  */
+@@ -519,6 +573,10 @@
+     TRACE("mask %x\n", mask);
+ 
+     if (!data) return FALSE;
++
++    if (__atomic_load_n(&launcher_pending, __ATOMIC_RELAXED) && NtGetTickCount() - launcher_timer >= 30000 &&
++        __atomic_exchange_n(&launcher_pending, 0, __ATOMIC_RELAXED))
++        close_silver_palace_launcher();
+ 
+     if (data->current_event && data->current_event->type != QUERY_EVENT &&
+         data->current_event->type != QUERY_EVENT_NO_PREEMPT_WAIT &&
+--- a/dlls/winemac.drv/macdrv.h
++++ b/dlls/winemac.drv/macdrv.h
+@@ -174,6 +174,7 @@
+ extern BOOL macdrv_SetIMECompositionRect(HWND hwnd, RECT rect);
+ extern BOOL macdrv_SystemParametersInfo(UINT action, UINT int_param, void *ptr_param,
+                                         UINT flags);
++extern void macdrv_schedule_launcher_close(void);
+ extern BOOL macdrv_ProcessEvents(DWORD mask);
+ extern void macdrv_ThreadDetach(void);
+ 
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -296,6 +296,11 @@
+     appname = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
+     if ((p = wcsrchr(appname, '/'))) appname = p + 1;
+     if ((p = wcsrchr(appname, '\\'))) appname = p + 1;
++    if (!wcsicmp(appname, u"SilverPalaceClient-Win64-Shipping.exe"))
++    {
++        const char *flag = getenv("DETECTIVEWINE_AUTO_CLOSE_LAUNCHER");
++        if (flag && !strcmp(flag, "1")) macdrv_schedule_launcher_close();
++    }
+     len = lstrlenW(appname);
+ 
+     if (len && len < MAX_PATH)

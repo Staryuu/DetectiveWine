@@ -4,6 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 module="${1:?Usage: bash scripts/package-app.sh /path/to/signed/ntdll.so}"
 destination="${2:-$root/build/dist}"
+module="$(cd "$(dirname "$module")" && pwd)/$(basename "$module")"
 driver="$(dirname "$module")/winemac.so"
 codesign --verify "$module"
 codesign --verify "$driver"
@@ -23,6 +24,7 @@ mkdir -p "$built_app/Contents/MacOS" "$patch" "$root/build/module-cache"
 xcrun swiftc -module-cache-path "$root/build/module-cache" -O -target arm64-apple-macos15.0 \
     "$root/app/DetectiveWine.swift" "$root/app/PatchStore.swift" \
     -o "$built_app/Contents/MacOS/DetectiveWine"
+x86_64-w64-mingw32-gcc -Os -s -Wall "$root/app/GPUInfo.c" -o "$built_app/Contents/Resources/GPUInfo.exe" -ldxgi
 cp "$root/app/Info.plist" "$built_app/Contents/Info.plist"
 if [[ -n "${DETECTIVEWINE_VERSION:-}" ]]; then
     plutil -replace CFBundleShortVersionString -string "$DETECTIVEWINE_VERSION" "$built_app/Contents/Info.plist"

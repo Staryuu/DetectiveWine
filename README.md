@@ -9,6 +9,8 @@ Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Ma
 
 - Rosetta startup crash fix
 - Original Silver Palace shortcut support
+- [Optimize GPU Memory](FEATURES.md#optimize-gpu-memory) reports a 4 GiB local budget to D3DMetal apps in the selected bottle. Silver Palace used about 900 MiB less graphics memory in two short tests.
+- [Auto Close Launcher](FEATURES.md#auto-close-launcher) requests a normal launcher exit after 30 seconds. In one test the processes that exited accounted for about 650 MB, including compressed memory.
 - [Disable Internal Browser](FEATURES.md#disable-internal-browser) for Silver Palace
   - **Pros** — Removes three browser processes that used about 1 GB combined in testing, including compressed memory. Graphics settings stay unchanged.
   - **Cons** — Gacha history becomes unavailable. Other in-game web pages may also stop working. Actual RAM savings vary.
@@ -43,7 +45,7 @@ To rebuild just the app with signed `ntdll.so` and `winemac.so` in the same dire
 
 1. Open **DetectiveWine** and select the CrossOver bottle where Silver Palace is installed.
 2. Close the bottle’s apps. To use a different CrossOver copy, click **Choose CrossOver…** and select its .app bundle (version 26.3.0). DetectiveWine remembers the path for this bottle.
-3. Click **Install Patch** or **Update Patch**. DetectiveWine configures the selected bottle to use the patched Wine runtime for its apps. Updating removes the shortcut created by older DetectiveWine versions.
+3. Review optional settings under **Additional**. Click **Install Patch** or **Update Patch**. DetectiveWine configures the selected bottle to use the patched Wine runtime for its apps. Updating removes the shortcut created by older DetectiveWine versions.
 4. Click **Open CrossOver** and use the original **Silver Palace** shortcut in the selected copy.
 5. Click **Start** in the official Silver Palace launcher.
 

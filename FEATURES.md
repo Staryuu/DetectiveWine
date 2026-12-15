@@ -1,14 +1,32 @@
 # DetectiveWine features
 
-Select your Silver Palace bottle in DetectiveWine and close all apps in that bottle before changing settings. You can combine these options. The Metal HUD and hardware names apply to the entire bottle.
+Select your Silver Palace bottle in DetectiveWine and close all apps in that bottle before changing settings. Open the **Additional** tab to combine options. The **Patch** tab contains the CrossOver selection and patch packages. You can install, update or remove the patch from either tab.
+
+## Optimize GPU Memory (experimental)
+
+Select D3DMetal in CrossOver, then enable **Optimize GPU Memory (4 GiB)** in DetectiveWine. Click **Install Patch** or **Update Patch** and restart the bottle. This option is off by default.
+
+DetectiveWine runs a bundled DXGI helper through the selected CrossOver copy to read the adapter details. It creates a `gpuinfo` file in the bottle that reports a 4 GiB local video memory budget to all D3DMetal apps there. The shared memory budget stays unchanged. Actual Metal allocations can exceed the reported budget.
+
+If textures look blurry, clear the option, click **Update Patch** and restart the bottle. Disabling the option or removing the patch deletes only the unchanged `gpuinfo` created by DetectiveWine. Existing custom files and edited profiles are preserved.
+
+## Auto Close Launcher
+
+Select **Auto Close Launcher (may save ~650 MB)**, click **Install Patch** or **Update Patch**, then restart the bottle. Start Silver Palace from the official launcher as usual. This option is off by default.
+
+After the game initializes its window system, DetectiveWine waits 30 seconds. The next time the game processes window events, the patch asks the launcher that started it to close. It skips the request if it cannot verify the parent process. It never forces an exit or sends a close request to a monitor.
+
+In a manual test, the launcher, its monitor, and the small startup client exited together. Their combined memory footprint was 668 MB, including compressed memory. The main game and its monitor kept running. Actual RAM savings vary.
+
+Reopen the launcher to access its settings or start another session. If the launcher shows a confirmation prompt, it may stay open until you respond. To keep it open in future sessions, clear the checkbox, click **Update Patch**, and restart the bottle.
 
 ## Disable Internal Browser
 
 > [!WARNING]
 > Gacha history will be unavailable. Other in-game web pages may stop working.
 
-| Pros                                                                                                 | Cons                                                                       |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Pros                                                                                                 | Cons                                                                   |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Skips three `EpicWebHelper.exe` processes with a combined memory footprint of about 1 GB in testing. | Gacha history is unavailable and other in-game pages may fail to open. |
 
 **How we measured it** — On an 18 GB M3 Pro, macOS reported 1,027 MB across the three browser processes, including 808 MB of compressed memory in one sample. With the option enabled, none of those processes started. The drop in Activity Monitor’s **Memory Used** can be smaller than 1 GB.

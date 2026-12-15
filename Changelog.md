@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.3b] - Beta
+
+macOS reports version **0.1.3 (build 5)**.
+
+- Move optional settings to the **Additional** tab. CrossOver selection and patch packages stay on the **Patch** tab.
+- Add **Optimize GPU Memory (4 GiB)**. This experimental option reports a 4 GiB local video memory budget to all D3DMetal apps in the selected bottle. Textures may look blurry. Turning it off or removing the patch preserves custom and edited `gpuinfo` files.
+- Add **Auto Close Launcher**. About 30 seconds after Silver Palace initializes its window system, the game asks its launcher to close. The launcher may stay open if it asks for confirmation. In one test, the processes that exited used about 650 MB, including compressed memory. Actual savings vary.
+
+Both new options are off by default.
+
 ## [0.1.3]
 
 - Add **Disable Internal Browser** for Silver Palace. In testing, this skipped three browser processes with a combined memory footprint of about 1 GB, including compressed memory. Actual savings vary. Gacha history will be unavailable and other in-game web pages may stop working.

@@ -40,6 +40,7 @@ struct Bottle: Identifiable {
         nonmutating set { UserDefaults.standard.set(newValue.path, forKey: crossoverKey) }
     }
     var configuration: URL { folder.appendingPathComponent("cxbottle.conf") }
+    var gpuInfo: URL { folder.appendingPathComponent("gpuinfo") }
     private let launcher: URL?
 
     init(folder: URL) {
@@ -95,11 +96,14 @@ enum HardwarePreset: String, CaseIterable {
 struct PatchOptions: Equatable {
     var metalHUD = false
     var disableBrowser = false
+    var autoCloseLauncher = false
+    var optimizeGPU = false
     var preset: HardwarePreset?
 
     var settings: [(String, String)] {
         var values = metalHUD ? [("MTL_HUD_ENABLED", "1")] : []
         if disableBrowser { values.append(("DETECTIVEWINE_DISABLE_CEF", "1")) }
+        if autoCloseLauncher { values.append(("DETECTIVEWINE_AUTO_CLOSE_LAUNCHER", "1")) }
         if let names = preset?.names {
             values += [("DETECTIVEWINE_CPU_NAME", names.cpu), ("D3DM_DEVICE_DESCRIPTION", names.gpu)]
         }
@@ -115,13 +119,16 @@ struct PatchOptions: Equatable {
     static func read(_ text: String) -> PatchOptions? {
         guard text.contains("; DetectiveWine options") else { return PatchOptions() }
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        guard let start = normalized.range(of: "; DetectiveWine options\n"),
+              let end = normalized.range(of: "; End DetectiveWine options\n", range: start.upperBound..<normalized.endIndex)
+        else { return nil }
+        let block = normalized[start.upperBound..<end.lowerBound]
         for preset in [nil] + HardwarePreset.allCases.map(Optional.some) {
-            for hud in [false, true] {
-                for disableBrowser in [false, true] {
-                    let options = PatchOptions(metalHUD: hud, disableBrowser: disableBrowser, preset: preset)
-                    if !options.block.isEmpty && normalized.contains(options.block) { return options }
-                }
-            }
+            let options = PatchOptions(metalHUD: block.contains("MTL_HUD_ENABLED"),
+                                       disableBrowser: block.contains("DETECTIVEWINE_DISABLE_CEF"),
+                                       autoCloseLauncher: block.contains("DETECTIVEWINE_AUTO_CLOSE_LAUNCHER"),
+                                       preset: preset)
+            if !options.block.isEmpty && normalized.contains(options.block) { return options }
         }
         return nil
     }
@@ -331,7 +338,48 @@ enum PatchStore {
     static func options(in bottle: Bottle) -> PatchOptions? {
         guard let text = try? String(contentsOf: bottle.configuration, encoding: .utf8),
               !text.contains(graphicsMarker) else { return nil }
-        return PatchOptions.read(text)
+        var options = PatchOptions.read(text)
+        options?.optimizeGPU = managedGPUInfo(in: bottle) != nil
+        return options
+    }
+
+    static func managedGPUInfo(in bottle: Bottle) -> Data? {
+        let url = bottle.gpuInfo
+        guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              let size = attrs[.size] as? Int, size < 4096,
+              let data = try? Data(contentsOf: url),
+              var info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let checksum = info.removeValue(forKey: "DetectiveWine") as? String,
+              let payload = try? JSONSerialization.data(withJSONObject: info, options: .sortedKeys),
+              checksum == digest(payload) else { return nil }
+        info["DetectiveWine"] = checksum
+        guard (try? JSONSerialization.data(withJSONObject: info, options: .sortedKeys)) == data else { return nil }
+        return data
+    }
+
+    static func gpuProfile(for bottle: Bottle) throws -> Data {
+        let process = Process()
+        process.executableURL = bottle.crossover.appendingPathComponent(winePath)
+        let helper = Bundle.main.resourceURL!.appendingPathComponent("GPUInfo.exe")
+        process.arguments = ["--bottle", bottle.name, helper.path]
+        var environment = ProcessInfo.processInfo.environment
+        environment["CX_BOTTLE_PATH"] = bottle.folder.deletingLastPathComponent().path
+        process.environment = environment
+        let output = Pipe()
+        process.standardOutput = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0,
+              var info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              info["DedicatedVideoMemory"] as? Int == 4 << 30,
+              let shared = info["SharedSystemMemory"] as? Int, shared > 0,
+              let name = info["Description"] as? String, !name.isEmpty else {
+            throw PatchError("Could not read a compatible GPU. Select D3DMetal in CrossOver and try again.")
+        }
+        info["DetectiveWine"] = digest(try JSONSerialization.data(withJSONObject: info, options: .sortedKeys))
+        return try JSONSerialization.data(withJSONObject: info, options: .sortedKeys)
     }
 
     static func setRuntimeConfiguration(_ block: String, in bottle: Bottle, options: PatchOptions = .init()) throws {
@@ -370,8 +418,29 @@ enum PatchStore {
         }
         insert(block, section: wineSection, header: "\n[Wine]")
         insert(options.block, section: environmentSection, header: environmentHeader)
-        if updated != original {
-            try updated.write(to: file, atomically: true, encoding: .utf8)
+        let managed = managedGPUInfo(in: bottle)
+        var created: Data?
+        if options.optimizeGPU && managed == nil {
+            guard (try? fm.attributesOfItem(atPath: bottle.gpuInfo.path)) == nil else {
+                throw PatchError("This bottle already has a custom gpuinfo file. Disable Optimize GPU Memory to keep it.")
+            }
+            let data = try gpuProfile(for: bottle)
+            try data.write(to: bottle.gpuInfo, options: .withoutOverwriting)
+            created = data
+        }
+        do {
+            guard try String(contentsOf: file, encoding: .utf8) == original else {
+                throw PatchError("CrossOver changed the bottle configuration. Refresh and try again.")
+            }
+            if updated != original {
+                try updated.write(to: file, atomically: true, encoding: .utf8)
+            }
+        } catch {
+            if let created, managedGPUInfo(in: bottle) == created { try fm.removeItem(at: bottle.gpuInfo) }
+            throw error
+        }
+        if !options.optimizeGPU, let managed, managedGPUInfo(in: bottle) == managed {
+            try fm.removeItem(at: bottle.gpuInfo)
         }
     }
 
