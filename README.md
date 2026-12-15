@@ -9,8 +9,8 @@ Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Ma
 
 - Rosetta startup crash fix
 - Original Silver Palace shortcut support
-- [Optimize GPU Memory](FEATURES.md#optimize-gpu-memory) reports a 4 GiB local budget to D3DMetal apps in the selected bottle. Silver Palace used about 900 MiB less graphics memory in two short tests.
-- [Auto Close Launcher](FEATURES.md#auto-close-launcher) requests a normal launcher exit after 30 seconds. In one test the processes that exited accounted for about 650 MB, including compressed memory.
+- [Optimize GPU Memory](FEATURES.md#optimize-gpu-memory) reports a 4 GiB local budget to D3DMetal apps in the selected bottle. 
+- [Auto Close Launcher](FEATURES.md#auto-close-launcher) requests a normal launcher exit after 30 seconds.
 - [Disable Internal Browser](FEATURES.md#disable-internal-browser) for Silver Palace
   - **Pros** — Removes three browser processes that used about 1 GB combined in testing, including compressed memory. Graphics settings stay unchanged.
   - **Cons** — Gacha history becomes unavailable. Other in-game web pages may also stop working. Actual RAM savings vary.
