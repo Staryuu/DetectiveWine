@@ -116,19 +116,36 @@ struct PatchOptions: Equatable {
         return "\n; DetectiveWine options\n\(lines)\n; End DetectiveWine options\n"
     }
 
-    static func read(_ text: String) -> PatchOptions? {
-        guard text.contains("; DetectiveWine options") else { return PatchOptions() }
+    static func read(_ text: String) -> (options: PatchOptions, block: String, extra: String)? {
+        guard text.contains("; DetectiveWine options") else { return (PatchOptions(), "", "") }
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
-        guard let start = normalized.range(of: "; DetectiveWine options\n"),
+        guard let start = normalized.range(of: "\n; DetectiveWine options\n"),
               let end = normalized.range(of: "; End DetectiveWine options\n", range: start.upperBound..<normalized.endIndex)
         else { return nil }
-        let block = normalized[start.upperBound..<end.lowerBound]
+        // CrossOver can append its own environment variables inside our markers.
+        let keys = PatchOptions(metalHUD: true, disableBrowser: true, autoCloseLauncher: true, preset: .minimum)
+            .settings.map { $0.0 }
+        var block = String(normalized[start])
+        var extra = ""
+        for line in normalized[start.upperBound..<end.lowerBound].split(separator: "\n") {
+            guard let match = line.wholeMatch(of: #/^"([A-Za-z_][A-Za-z0-9_]*)"\h*=\h*"[^"\r\n]*"$/#) else { return nil }
+            let key = String(match.1).uppercased()
+            if keys.contains(key) || key.hasPrefix("DETECTIVEWINE_") {
+                block += line + "\n"
+            } else {
+                extra += line + "\n"
+            }
+        }
+        if !extra.isEmpty && !normalized[..<start.lowerBound].hasSuffix("\n") {
+            extra = "\n" + extra
+        }
+        block += normalized[end]
         for preset in [nil] + HardwarePreset.allCases.map(Optional.some) {
             let options = PatchOptions(metalHUD: block.contains("MTL_HUD_ENABLED"),
                                        disableBrowser: block.contains("DETECTIVEWINE_DISABLE_CEF"),
                                        autoCloseLauncher: block.contains("DETECTIVEWINE_AUTO_CLOSE_LAUNCHER"),
                                        preset: preset)
-            if !options.block.isEmpty && normalized.contains(options.block) { return options }
+            if options.block == block { return (options, String(normalized[start.lowerBound..<end.upperBound]), extra) }
         }
         return nil
     }
@@ -338,7 +355,7 @@ enum PatchStore {
     static func options(in bottle: Bottle) -> PatchOptions? {
         guard let text = try? String(contentsOf: bottle.configuration, encoding: .utf8),
               !text.contains(graphicsMarker) else { return nil }
-        var options = PatchOptions.read(text)
+        var options = PatchOptions.read(text)?.options
         options?.optimizeGPU = managedGPUInfo(in: bottle) != nil
         return options
     }
@@ -396,10 +413,10 @@ enum PatchStore {
         let environmentHeader = "\n[EnvironmentVariables] ; DetectiveWine"
         if let old = PatchOptions.read(original), !old.block.isEmpty {
             let standalone = formatted(environmentHeader + old.block)
-            if updated.hasSuffix(standalone) {
+            if old.extra.isEmpty && updated.hasSuffix(standalone) {
                 updated.removeLast(standalone.count)
             } else {
-                updated = updated.replacingOccurrences(of: formatted(old.block), with: "")
+                updated = updated.replacingOccurrences(of: formatted(old.block), with: formatted(old.extra))
             }
         }
         updated = configPattern.stringByReplacingMatches(in: updated, range: NSRange(updated.startIndex..., in: updated), withTemplate: "")

@@ -18,6 +18,10 @@ Experimental CrossOver compatibility patch for Silver Palace on Apple Silicon Ma
 - [CPU and GPU display names](FEATURES.md#cpu-and-gpu-display-names) with three optional presets
 - Per-bottle patch installation, updates, and removal
 
+## Troubleshooting
+
+See the [experimental ray tracing notes](docs/ray-tracing.md) for the Silver Palace shader compilation crash at 19%, manual settings and rollback steps.
+
 ## Disclaimer
 
 > [!IMPORTANT]

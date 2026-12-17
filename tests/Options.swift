@@ -84,6 +84,19 @@ struct OptionsTest {
             assert(restored == original)
         }
         let options = PatchOptions(metalHUD: true, disableBrowser: true, autoCloseLauncher: true, preset: .recommended)
+        let extra = "\"D3DM_ENABLE_METALFX\" = \"0\"\n\"DXMT_ENABLE_NVEXT\" = \"0\"\n"
+        let header = "[EnvironmentVariables]\n"
+        let edited = header + options.block.replacingOccurrences(of: "; End", with: extra + "; End")
+        for newline in ["\n", "\r\n"] {
+            try edited.replacingOccurrences(of: "\n", with: newline).write(to: bottle.configuration, atomically: true, encoding: .utf8)
+            assert(PatchStore.options(in: bottle) == options)
+            try PatchStore.setRuntimeConfiguration(runtime, in: bottle, options: options)
+            assert(PatchStore.options(in: bottle) == options)
+            try PatchStore.setRuntimeConfiguration("", in: bottle)
+            let restored = try String(contentsOf: bottle.configuration, encoding: .utf8)
+            assert(restored == (header + extra).replacingOccurrences(of: "\n", with: newline))
+        }
+        assert(PatchOptions.read(edited.replacingOccurrences(of: "\"1\"", with: "\"0\"")) == nil)
         for (key, _) in options.settings {
             let custom = "[EnvironmentVariables]\n\"\(key)\" = \"0\"\n"
             try custom.write(to: bottle.configuration, atomically: true, encoding: .utf8)
