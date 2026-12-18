@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.4b] - Beta
+
+macOS reports version **0.1.4 (build 7)**.
+
+### New in CrossOver Preview and ARM64 bottles
+
+- DetectiveWine now labels **ARM64** bottles in the sidebar and selects **CrossOver Preview** for them by default. For Intel bottles, select Preview with **Choose CrossOver…**. DetectiveWine remembers separate CrossOver paths for each architecture.
+- In Preview, both architectures support **Optimize GPU Memory (4 GiB)**, **Show Metal HUD**, **Auto Close Launcher** and **Disable Internal Browser**. Choose options under **Additional**, click **Apply Settings** and restart the bottle. Use **Remove Settings** to undo changes.
+- Preview skips Wine patch packages, runtime creation and signing. **Mask CPU & GPU** requires the Intel runtime patch.
+- For **Auto Close Launcher**, start Silver Palace from its original CrossOver shortcut. Opening `Launcher.exe` directly skips the helper.
+
+### Automatic re-signing for Intel runtimes
+
+- **Install Patch** and **Update Patch** now automatically re-sign each new CrossOver runtime copy with a local ad-hoc signature after replacing `ntdll.so` and `winemac.so`. DetectiveWine runs `codesign --verify --strict` before switching the bottle. The original CrossOver app stays unchanged.
+- If you're upgrading from 0.1.3, click **Update Patch** once per Intel bottle.
+
+### Runtime cache cleanup
+
+- Automatically move unused runtimes to Trash after installing, updating or removing a patch. DetectiveWine keeps copies referenced by known bottles or running processes.
+
+### Fixes
+
+- Recover **Disable Internal Browser** and **Auto Close Launcher** when CrossOver drops the settings comments but keeps the variables. **Remove Settings** checks the registry and launcher shortcut before clearing them.
+- Omit the Auto Close helper build timestamp so identical builds reuse the same cached helper.
+
 ## [0.1.3]
 
 macOS reports version **0.1.3 (build 6)**.

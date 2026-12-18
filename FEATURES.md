@@ -2,6 +2,16 @@
 
 Select your Silver Palace bottle in DetectiveWine and close all apps in that bottle before changing settings. Open the **Additional** tab to combine options. The **Patch** tab contains the CrossOver selection and patch packages. You can install, update or remove the patch from either tab.
 
+## CrossOver Preview and ARM64
+
+Refresh the bottle list after converting a bottle. DetectiveWine reads `WineArch` from `cxbottle.conf` and marks ARM64 bottles in the sidebar. It remembers separate CrossOver paths for Intel and ARM64. Selecting CrossOver Preview on either architecture enables **Optimize GPU Memory**, **Show Metal HUD**, **Auto Close Launcher** and **Disable Internal Browser** without installing a Wine runtime. Mask CPU & GPU still requires the Intel Wine modules.
+
+If the bottle still has an old DetectiveWine runtime, use **Remove Settings** and restart the bottle first. Select D3DMetal in Preview, choose your options under **Additional**, click **Apply Settings**, then restart the bottle. Use **Remove Settings** to undo the changes.
+
+Use the original **Silver Palace** shortcut inside CrossOver Preview. Auto Close adds a helper command to the CrossOver menu script for this shortcut. It waits for the game, verifies the launcher is its parent directly or through SilverPalaceClient.exe, then requests a normal exit after 30 seconds. Opening Launcher.exe directly skips the helper. If CrossOver regenerates the menu script, refresh DetectiveWine and click **Apply Settings** again.
+
+Disable Internal Browser uses Wine’s per-application `libcef` override for `SilverPalaceClient-Win64-Shipping.exe`. It preserves existing overrides. Turning the option off removes the managed override. The browser limitations below apply to both architectures.
+
 ## Optimize GPU Memory (experimental)
 
 Select D3DMetal in CrossOver, then enable **Optimize GPU Memory (4 GiB)** in DetectiveWine. Click **Install Patch** or **Update Patch** and restart the bottle. This option is off by default.

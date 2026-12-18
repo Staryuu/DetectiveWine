@@ -132,6 +132,142 @@ struct OptionsTest {
         try PatchStore.remove(from: bottle)
         assert(!FileManager.default.fileExists(atPath: bottle.gpuInfo.path))
 
+        let armConfig = "[Bottle]\r\n\"WineArch\" = \"arm64\"\r\n[EnvironmentVariables]\r\n\"CX_X86_EMULATOR\" = \"crossarch\"\r\n"
+        try armConfig.write(to: bottle.configuration, atomically: true, encoding: .utf8)
+        let arm = Bottle(folder: folder)
+        assert(arm.isARM64 && arm.settingsOnly && arm.crossover.lastPathComponent == "CrossOver Preview.app")
+        assert(!arm.supports(gptk))
+        let preview = folder.appendingPathComponent("Renamed.app")
+        let contents = preview.appendingPathComponent("Contents")
+        let fm = FileManager.default
+        let sample = folder.appendingPathComponent("Signed.app")
+        let binary = sample.appendingPathComponent("Contents/MacOS/Sample")
+        try fm.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: binary)
+        let metadata = ["CFBundleIdentifier": "local.detectivewine.fixture", "CFBundleExecutable": "Sample",
+                        "CFBundlePackageType": "APPL", "CFBundleVersion": "1"]
+        try PropertyListEncoder().encode(metadata).write(to: sample.appendingPathComponent("Contents/Info.plist"))
+        let resource = sample.appendingPathComponent("Contents/Resources/test")
+        try fm.createDirectory(at: resource.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([1]).write(to: resource)
+        try PatchStore.run("/usr/bin/codesign", ["--force", "--sign", "-", sample.path])
+        try Data([2]).write(to: resource)
+        let verify = ["--verify", "--strict", sample.path]
+        assert((try? PatchStore.run("/usr/bin/codesign", verify)) == nil)
+        try PatchStore.signRuntime(sample)
+        try PatchStore.run("/usr/bin/codesign", verify)
+        let sealed = try Data(contentsOf: resource)
+        assert(sealed == Data([2]))
+
+        let cache = folder.resolvingSymlinksInPath().appendingPathComponent("Runtimes")
+        func cachedCopy(_ name: String) throws -> URL {
+            let entry = cache.appendingPathComponent(name, isDirectory: true)
+            let executable = entry.appendingPathComponent("CrossOver.app/" + PatchStore.winePath)
+            try fm.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: wine, to: executable)
+            return entry
+        }
+        let active = try cachedCopy(stockRuntime.deletingLastPathComponent().lastPathComponent)
+        let unused = try cachedCopy(gptkRuntime.deletingLastPathComponent().lastPathComponent)
+        _ = try cachedCopy("unknown")
+        let custom = try cachedCopy(alternate.deletingLastPathComponent().lastPathComponent)
+        try Data().write(to: custom.appendingPathComponent("notes.txt"))
+        let link = cache.appendingPathComponent(updated.deletingLastPathComponent().lastPathComponent)
+        try fm.createSymbolicLink(at: link, withDestinationURL: unused)
+        let refs = PatchStore.runtimeConfiguration(stockRuntime)
+        let candidates = try PatchStore.cleanupCandidates(in: cache, references: refs)
+        assert(candidates.map { $0.resolvingSymlinksInPath().path } == [unused.resolvingSymlinksInPath().path])
+        let afterUpdate = try PatchStore.cleanupCandidates(in: cache, references: runtime)
+        assert(afterUpdate.map(\.lastPathComponent) == [active.lastPathComponent])
+        let afterRemoval = try PatchStore.cleanupCandidates(in: cache, references: "")
+        assert(Set(afterRemoval.map(\.lastPathComponent)) == [active.lastPathComponent, unused.lastPathComponent])
+        let busy = try PatchStore.cleanupCandidates(in: cache, references: active.path + "\n" + unused.path)
+        assert(busy.isEmpty)
+
+        for path in [PatchStore.winePath, PatchStore.menuPath] {
+            let tool = preview.appendingPathComponent(path)
+            try fm.createDirectory(at: tool.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: wine, to: tool)
+        }
+        let info = ["CFBundleName": "CrossOver Preview", "CFBundleVersion": "27.0.0.41428", "CFBundlePackageType": "APPL"]
+        try PropertyListEncoder().encode(info).write(to: contents.appendingPathComponent("Info.plist"))
+        assert(bottle.supports(preview) && !arm.supports(preview))
+        let moduleURL = preview.appendingPathComponent(PatchStore.wineModules + "aarch64-unix/ntdll.so")
+        try fm.createDirectory(at: moduleURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: moduleURL)
+        arm.crossover = preview
+        defer { UserDefaults.standard.removeObject(forKey: "crossOverPath.arm64." + folder.path) }
+        assert(arm.supports(preview) && bottle.crossover.path == gptk.path)
+        for (target, block, settings) in [(bottle, runtime, gpu), (arm, runtime, gpu), (arm, "", options)] {
+            do {
+                try PatchStore.setRuntimeConfiguration(block, in: target, options: settings)
+                assertionFailure("Unexpected ARM64 runtime or Intel settings")
+            } catch is PatchError {}
+        }
+        try PatchStore.install(packages, in: arm, options: gpu, build: "27.0.0.41428")
+        assert(PatchStore.managedConfiguration(in: arm) == nil && PatchStore.options(in: arm) == gpu)
+        try PatchStore.remove(from: arm)
+        let restoredArm = try String(contentsOf: arm.configuration, encoding: .utf8)
+        assert(restoredArm == armConfig && !fm.fileExists(atPath: arm.gpuInfo.path))
+        let previewWine = preview.appendingPathComponent(PatchStore.winePath)
+        let browserStub = """
+        #!/bin/sh
+        printf '%s\\n' "$4" >> "$CX_BOTTLE_PATH/$2/browser.log"
+        """
+        try browserStub.write(to: previewWine, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: previewWine.path)
+        try armConfig.write(to: arm.configuration, atomically: true, encoding: .utf8)
+        let browser = PatchOptions(disableBrowser: true)
+        try PatchStore.install([], in: arm, options: browser, build: "27.0.0.41428")
+        assert(PatchStore.options(in: arm) == browser)
+        try PatchStore.remove(from: arm)
+        let log = try String(contentsOf: folder.appendingPathComponent("browser.log"), encoding: .utf8)
+        assert(log == "disable-browser\nrestore-browser\n")
+        let shortcut = folder.appendingPathComponent(PatchStore.shortcutPath)
+        try fm.createDirectory(at: shortcut.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let command = "exec wine --start \"C:/Programs/SilverPalaceLauncherGlobal/Silver Palace.lnk\" \"$@\"\n"
+        let line = "'env' 'CX_BOTTLE_PATH=/tmp' wine helper.exe 'watch'" + PatchStore.closeMarker
+        try ("#!/bin/sh\n" + line + "\n" + command).write(to: shortcut, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shortcut.path)
+        let change = try PatchStore.shortcutChange(arm, enable: false)
+        assert(change?.updated == "#!/bin/sh\n" + command)
+        let cef = #""DETECTIVEWINE_DISABLE_CEF" = "1""#
+        let close = #""DETECTIVEWINE_AUTO_CLOSE_LAUNCHER" = "1""#
+        let registryMarker = #""DetectiveWine_CEF"=dword:00000001"#
+        let userRegistry = folder.appendingPathComponent("user.reg")
+        try registryMarker.write(to: userRegistry, atomically: true, encoding: .utf8)
+        let stripped = armConfig + cef + "\r\n" + extra.replacingOccurrences(of: "\n", with: "\r\n") + close + "\r\n"
+        try stripped.write(to: bottle.configuration, atomically: true, encoding: .utf8)
+        assert(PatchStore.options(in: arm) == PatchOptions(disableBrowser: true, autoCloseLauncher: true))
+        try PatchStore.remove(from: arm)
+        let restored = try String(contentsOf: bottle.configuration, encoding: .utf8)
+        let restoredShortcut = try String(contentsOf: shortcut, encoding: .utf8)
+        let browserLog = try String(contentsOf: folder.appendingPathComponent("browser.log"), encoding: .utf8)
+        assert(restored == armConfig + extra.replacingOccurrences(of: "\n", with: "\r\n"))
+        assert(restoredShortcut == "#!/bin/sh\n" + command)
+        assert(browserLog.hasSuffix("restore-browser\nrestore-browser\n"))
+        try (armConfig + cef + "\r\n").write(to: bottle.configuration, atomically: true, encoding: .utf8)
+        try PatchStore.install([], in: arm, options: browser, build: "27.0.0.41428")
+        let reapplied = try String(contentsOf: bottle.configuration, encoding: .utf8)
+        assert(reapplied.components(separatedBy: cef).count == 2 && reapplied.contains("; DetectiveWine options"))
+        try fm.removeItem(at: userRegistry)
+        let manual = armConfig + cef + "\r\n"
+        try manual.write(to: bottle.configuration, atomically: true, encoding: .utf8)
+        try PatchStore.remove(from: arm)
+        let unchanged = try String(contentsOf: bottle.configuration, encoding: .utf8)
+        assert(unchanged == manual)
+        assert(options.standalone == PatchOptions(metalHUD: true, disableBrowser: true, autoCloseLauncher: true))
+        try fm.removeItem(at: previewWine)
+        try fm.copyItem(at: wine, to: previewWine)
+        try original.write(to: bottle.configuration, atomically: true, encoding: .utf8)
+        let intel = Bottle(folder: folder)
+        intel.crossover = preview
+        assert(!intel.isARM64 && intel.settingsOnly)
+        try PatchStore.install([], in: intel, options: gpu, build: "27.0.0.41428")
+        assert(PatchStore.managedConfiguration(in: intel) == nil && PatchStore.options(in: intel) == gpu)
+        try PatchStore.remove(from: intel)
+        bottle.crossover = gptk
+
         for custom in [Data("{}".utf8), profile + Data([10])] {
             try custom.write(to: bottle.gpuInfo)
             do {
