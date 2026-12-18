@@ -23,7 +23,7 @@ macOS reports version **0.1.4 (build 7)**.
 ### Fixes
 
 - Recover **Disable Internal Browser** and **Auto Close Launcher** when CrossOver drops the settings comments but keeps the variables. **Remove Settings** checks the registry and launcher shortcut before clearing them.
-- Omit the Auto Close helper build timestamp so identical builds reuse the same cached helper.
+- Remove the build timestamp from the Auto Close helper to prevent duplicate cached copies across identical builds.
 
 ## [0.1.3]
 
