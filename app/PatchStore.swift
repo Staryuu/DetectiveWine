@@ -159,8 +159,8 @@ struct PatchOptions: Equatable {
                 remaining = remaining.replacing(cef, with: "")
             }
             if section.contains(close),
-               let shortcut = try? String(contentsOf: bottle.folder.appendingPathComponent(PatchStore.shortcutPath), encoding: .utf8),
-               shortcut.contains(PatchStore.closeMarker) {
+               PatchStore.managedLink(bottle) != nil ||
+               (try? String(contentsOf: bottle.folder.appendingPathComponent(PatchStore.shortcutPath), encoding: .utf8))?.contains(PatchStore.closeMarker) == true {
                 recovered.autoCloseLauncher = true
                 remaining = remaining.replacing(close, with: "")
             }
@@ -531,24 +531,61 @@ enum PatchStore {
     static let closeMarker = " # DetectiveWine Auto Close"
     static let shortcutPath = "desktopdata/cxmenu/StartMenu.C^5E3A_users_crossover_AppData_Roaming_Microsoft_Windows_Start^2BMenu/Programs/SilverPalaceLauncherGlobal/Silver+Palace.lnk"
 
-    static func autoCloseLine(_ bottle: Bottle) throws -> String {
-        let data = try Data(contentsOf: previewHelper)
-        let helper = state.appendingPathComponent("Helpers/\(digest(data))/PreviewOptions.exe")
-        if !fm.fileExists(atPath: helper.path) {
-            try fm.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: helper, options: .withoutOverwriting)
+    static let windowsLink = "drive_c/users/crossover/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/SilverPalaceLauncherGlobal/Silver Palace.lnk"
+    static let helperFolder = "drive_c/DetectiveWine"
+
+    static func managedLink(_ bottle: Bottle) -> URL? {
+        let root = bottle.folder.appendingPathComponent(helperFolder)
+        guard let link = try? Data(contentsOf: bottle.folder.appendingPathComponent(windowsLink)),
+              let folders = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return nil }
+        return folders.first { folder in
+            (try? Data(contentsOf: folder.appendingPathComponent("AutoClose.lnk"))) == link
         }
-        guard try Data(contentsOf: helper) == data else { throw PatchError("The Auto Close helper was modified.") }
-        let args = ["env", "CX_BOTTLE_PATH=" + bottle.folder.deletingLastPathComponent().path,
-                    bottle.crossover.appendingPathComponent(winePath).path, "--bottle", bottle.name,
-                    "--no-wait", helper.path, "watch"]
-        guard !args.contains(where: { $0.contains(where: \.isNewline) }) else { throw PatchError("Invalid shortcut path.") }
-        return args.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ") + closeMarker
     }
 
-    static func shortcutChange(_ bottle: Bottle, enable: Bool) throws -> (original: String, updated: String)? {
-        let url = bottle.folder.appendingPathComponent(shortcutPath)
+    static func linkChange(_ bottle: Bottle, enable: Bool) throws -> (original: Data, updated: Data)? {
+        let url = bottle.folder.appendingPathComponent(windowsLink)
         if !enable && !fm.fileExists(atPath: url.path) { return nil }
+        guard try fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType == .typeRegular else {
+            throw PatchError("Expected the Silver Palace Windows shortcut.")
+        }
+        let current = try Data(contentsOf: url)
+        var original = current
+        let installed = managedLink(bottle)
+        if let folder = installed {
+            original = try Data(contentsOf: folder.appendingPathComponent("Original.lnk"))
+            let helper = try Data(contentsOf: folder.appendingPathComponent("PreviewOptions.exe"))
+            guard digest(original + helper) == folder.lastPathComponent else {
+                throw PatchError("The saved shortcut or Auto Close helper was modified.")
+            }
+        }
+        if !enable { return current == original ? nil : (current, original) }
+        let data = try Data(contentsOf: previewHelper)
+        let folder = bottle.folder.appendingPathComponent(helperFolder).appendingPathComponent(digest(original + data))
+        let helper = folder.appendingPathComponent("PreviewOptions.exe")
+        let generated = folder.appendingPathComponent("AutoClose.lnk")
+        guard folder.resolvingSymlinksInPath().path == bottle.folder.resolvingSymlinksInPath()
+            .appendingPathComponent(helperFolder).appendingPathComponent(folder.lastPathComponent).path else {
+            throw PatchError("The Auto Close folder cannot be a symbolic link.")
+        }
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (file, contents) in [(helper, data), (folder.appendingPathComponent("Original.lnk"), original)] {
+            if !fm.fileExists(atPath: file.path) { try contents.write(to: file, options: .withoutOverwriting) }
+            guard try Data(contentsOf: file) == contents else { throw PatchError("Auto Close files were modified.") }
+        }
+        if installed?.path == folder.path { return nil }
+        if (try? fm.attributesOfItem(atPath: generated.path)[.type] as? FileAttributeType) == .typeSymbolicLink {
+            throw PatchError("The Auto Close shortcut cannot be a symbolic link.")
+        }
+        try runPreview(bottle, helper, "make-shortcut")
+        let updated = try Data(contentsOf: generated)
+        guard !updated.isEmpty else { throw PatchError("Failed to create the Auto Close shortcut.") }
+        return (current, updated)
+    }
+
+    static func legacyShortcutChange(_ bottle: Bottle) throws -> (original: String, updated: String)? {
+        let url = bottle.folder.appendingPathComponent(shortcutPath)
+        if !fm.fileExists(atPath: url.path) { return nil }
         guard (try? fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeRegular,
               fm.isExecutableFile(atPath: url.path),
               let original = try? String(contentsOf: url, encoding: .utf8),
@@ -560,22 +597,20 @@ enum PatchStore {
             lines.remove(at: 1)
         }
         guard !lines.contains(where: { $0.contains(closeMarker) }) else { throw PatchError("The Auto Close shortcut was edited.") }
-        if enable {
-            guard lines.count > 1, lines[1].hasPrefix("exec "), lines[1].contains("/SilverPalaceLauncherGlobal/Silver Palace.lnk") else {
-                throw PatchError("Restore the original Silver Palace shortcut in CrossOver first.")
-            }
-            lines.insert(try autoCloseLine(bottle), at: 1)
-        }
         let updated = lines.joined(separator: "\n")
         return original == updated ? nil : (original, updated)
     }
 
     static func setBrowserDisabled(_ disabled: Bool, in bottle: Bottle) throws {
+        try runPreview(bottle, previewHelper, disabled ? "disable-browser" : "restore-browser")
+    }
+
+    static func runPreview(_ bottle: Bottle, _ helper: URL, _ action: String) throws {
         guard bottle.supports(bottle.crossover) else { throw PatchError("Choose a compatible CrossOver installation.") }
         var environment = ProcessInfo.processInfo.environment
         environment["CX_BOTTLE_PATH"] = bottle.folder.deletingLastPathComponent().path
         try run(bottle.crossover.appendingPathComponent(winePath).path,
-                ["--bottle", bottle.name, previewHelper.path, disabled ? "disable-browser" : "restore-browser"],
+                ["--bottle", bottle.name, helper.path, action],
                 environment: environment)
     }
 
@@ -627,8 +662,9 @@ enum PatchStore {
         let previous = hadRuntime || oldOptions.preset != nil ? PatchOptions() : oldOptions
         let next = bottle.settingsOnly ? options : PatchOptions()
         let shortcut = bottle.folder.appendingPathComponent(shortcutPath)
-        let change = previous.autoCloseLauncher || next.autoCloseLauncher
-            ? try shortcutChange(bottle, enable: next.autoCloseLauncher) : nil
+        let link = bottle.folder.appendingPathComponent(windowsLink)
+        let change = previous.autoCloseLauncher || next.autoCloseLauncher ? try legacyShortcutChange(bottle) : nil
+        let linkUpdate = previous.autoCloseLauncher || next.autoCloseLauncher ? try linkChange(bottle, enable: next.autoCloseLauncher) : nil
         let browserChanged = previous.disableBrowser != next.disableBrowser
         if browserChanged && hadRuntime {
             throw PatchError("Remove the old runtime patch and restart the bottle before disabling the browser.")
@@ -648,6 +684,7 @@ enum PatchStore {
         }
         var browserApplied = false
         var shortcutApplied = false
+        var linkApplied = false
         do {
             if browserChanged {
                 try setBrowserDisabled(next.disableBrowser, in: bottle)
@@ -660,6 +697,13 @@ enum PatchStore {
                 try change.updated.write(to: shortcut, atomically: true, encoding: .utf8)
                 shortcutApplied = true
             }
+            if let linkUpdate {
+                guard try Data(contentsOf: link) == linkUpdate.original else {
+                    throw PatchError("Silver Palace changed its shortcut. Refresh and try again.")
+                }
+                try linkUpdate.updated.write(to: link, options: .atomic)
+                linkApplied = true
+            }
             guard try String(contentsOf: file, encoding: .utf8) == original else {
                 throw PatchError("CrossOver changed the bottle configuration. Refresh and try again.")
             }
@@ -667,6 +711,9 @@ enum PatchStore {
                 try updated.write(to: file, atomically: true, encoding: .utf8)
             }
         } catch {
+            if linkApplied, let linkUpdate, try Data(contentsOf: link) == linkUpdate.updated {
+                try linkUpdate.original.write(to: link, options: .atomic)
+            }
             if shortcutApplied, let change, try String(contentsOf: shortcut, encoding: .utf8) == change.updated {
                 try change.original.write(to: shortcut, atomically: true, encoding: .utf8)
             }

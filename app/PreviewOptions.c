@@ -1,4 +1,7 @@
+#define COBJMACROS
 #include <windows.h>
+#include <shobjidl.h>
+#include <shellapi.h>
 #include <tlhelp32.h>
 #include <stdio.h>
 
@@ -63,7 +66,11 @@ static void watch(void)
     DWORD start = GetTickCount();
     for (;;) {
         HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snapshot == INVALID_HANDLE_VALUE) return;
+        if (snapshot == INVALID_HANDLE_VALUE) {
+            if (GetTickCount() - start > 60000) return;
+            Sleep(1000);
+            continue;
+        }
         PROCESSENTRY32 entry = {.dwSize = sizeof(entry)};
         BOOL running = FALSE;
         DWORD game = 0, parent = 0;
@@ -99,12 +106,46 @@ static void watch(void)
     }
 }
 
+static int shortcut(BOOL create)
+{
+    WCHAR exe[MAX_PATH], original[MAX_PATH], output[MAX_PATH];
+    DWORD length = GetModuleFileNameW(NULL, exe, MAX_PATH);
+    if (!length || length >= MAX_PATH) return 1;
+    wcscpy(original, exe);
+    WCHAR *name = wcsrchr(original, L'\\');
+    if (!name || name - original + 16 >= MAX_PATH) return 1;
+    wcscpy(name + 1, L"Original.lnk");
+    if (!create) {
+        if ((INT_PTR)ShellExecuteW(NULL, L"open", original, NULL, NULL, SW_SHOWNORMAL) <= 32)
+            return 1;
+        watch();
+        return 0;
+    }
+    wcscpy(output, original);
+    wcscpy(wcsrchr(output, L'\\') + 1, L"AutoClose.lnk");
+    IShellLinkW *link;
+    IPersistFile *file;
+    WCHAR target[MAX_PATH];
+    if (FAILED(CoInitialize(NULL)) ||
+        FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER, &IID_IShellLinkW, (void **)&link)) ||
+        FAILED(IShellLinkW_QueryInterface(link, &IID_IPersistFile, (void **)&file)) ||
+        FAILED(IPersistFile_Load(file, original, STGM_READ)) ||
+        IShellLinkW_GetPath(link, target, MAX_PATH, NULL, 0) != S_OK ||
+        !wcsrchr(target, L'\\') || _wcsicmp(wcsrchr(target, L'\\'), L"\\Launcher.exe"))
+        return 1;
+    if (FAILED(IShellLinkW_SetIconLocation(link, target, 0)) ||
+        FAILED(IShellLinkW_SetPath(link, exe)) ||
+        FAILED(IShellLinkW_SetArguments(link, L"launch")) ||
+        FAILED(IPersistFile_Save(file, output, TRUE))) return 1;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) return 1;
     if (!strcmp(argv[1], "disable-browser")) return browser(TRUE);
     if (!strcmp(argv[1], "restore-browser")) return browser(FALSE);
-    if (strcmp(argv[1], "watch")) return 1;
-    watch();
-    return 0;
+    if (!strcmp(argv[1], "make-shortcut")) return shortcut(TRUE);
+    if (!strcmp(argv[1], "launch")) return shortcut(FALSE);
+    return 1;
 }

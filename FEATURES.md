@@ -8,7 +8,7 @@ Refresh the bottle list after converting a bottle. DetectiveWine reads `WineArch
 
 If the bottle still has an old DetectiveWine runtime, use **Remove Settings** and restart the bottle first. Select D3DMetal in Preview, choose your options under **Additional**, click **Apply Settings**, then restart the bottle. Use **Remove Settings** to undo the changes.
 
-Use the original **Silver Palace** shortcut inside CrossOver Preview. Auto Close adds a helper command to the CrossOver menu script for this shortcut. It waits for the game, verifies the launcher is its parent directly or through SilverPalaceClient.exe, then requests a normal exit after 30 seconds. Opening Launcher.exe directly skips the helper. If CrossOver regenerates the menu script, refresh DetectiveWine and click **Apply Settings** again.
+Use the original **Silver Palace** shortcut inside CrossOver Preview. Auto Close updates the Windows Start Menu shortcut so the helper opens a saved copy of the original shortcut. Turning Auto Close off restores the original shortcut. It waits for the game, verifies the launcher is its parent directly or through SilverPalaceClient.exe, then requests a normal exit after 30 seconds. Opening Launcher.exe directly skips the helper. If a launcher update replaces the Windows shortcut, refresh DetectiveWine and click **Apply Settings** again.
 
 Disable Internal Browser uses Wine’s per-application `libcef` override for `SilverPalaceClient-Win64-Shipping.exe`. It preserves existing overrides. Turning the option off removes the managed override. The browser limitations below apply to both architectures.
 

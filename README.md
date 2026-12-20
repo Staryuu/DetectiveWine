@@ -65,7 +65,7 @@ Click **Update Patch** once for each Intel bottle upgraded from 0.1.3. Detective
 
 After a successful patch install, update or removal, DetectiveWine automatically moves unused runtime copies to Trash. It checks known bottle configurations and running processes first. Close bottle apps, connect external drives and add unlisted bottles with **Choose Bottle Folder** before patching. DetectiveWine cannot detect references in unknown bottles. If cleanup fails, the bottle changes remain in effect.
 
-The separate `Helpers` folder holds versioned copies of `PreviewOptions.exe` referenced by Auto Close shortcuts. Runtime cleanup leaves those files in place.
+Preview stores the Auto Close helper and original Windows shortcut under `C:\DetectiveWine` inside the bottle. Keep these files in place until you turn off Auto Close and apply settings. Runtime cleanup leaves them in place.
 
 ## Remove the patch
 

@@ -229,8 +229,31 @@ struct OptionsTest {
         let line = "'env' 'CX_BOTTLE_PATH=/tmp' wine helper.exe 'watch'" + PatchStore.closeMarker
         try ("#!/bin/sh\n" + line + "\n" + command).write(to: shortcut, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shortcut.path)
-        let change = try PatchStore.shortcutChange(arm, enable: false)
+        let change = try PatchStore.legacyShortcutChange(arm)
         assert(change?.updated == "#!/bin/sh\n" + command)
+        let windowsShortcut = folder.appendingPathComponent(PatchStore.windowsLink)
+        try fm.createDirectory(at: windowsShortcut.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let originalLink = Data("original".utf8)
+        let helper = Data("helper".utf8)
+        let generated = Data("generated".utf8)
+        let linkCache = folder.appendingPathComponent(PatchStore.helperFolder)
+            .appendingPathComponent(PatchStore.digest(originalLink + helper))
+        try fm.createDirectory(at: linkCache, withIntermediateDirectories: true)
+        try originalLink.write(to: linkCache.appendingPathComponent("Original.lnk"))
+        try helper.write(to: linkCache.appendingPathComponent("PreviewOptions.exe"))
+        try generated.write(to: linkCache.appendingPathComponent("AutoClose.lnk"))
+        try originalLink.write(to: windowsShortcut)
+        let unmanaged = try PatchStore.linkChange(arm, enable: false)
+        assert(unmanaged == nil)
+        try generated.write(to: windowsShortcut)
+        let restore = try PatchStore.linkChange(arm, enable: false)
+        assert(restore?.updated == originalLink)
+        try Data().write(to: linkCache.appendingPathComponent("Original.lnk"))
+        do {
+            _ = try PatchStore.linkChange(arm, enable: false)
+            assertionFailure("Expected a damaged shortcut backup to be rejected")
+        } catch is PatchError {}
+        try originalLink.write(to: linkCache.appendingPathComponent("Original.lnk"))
         let cef = #""DETECTIVEWINE_DISABLE_CEF" = "1""#
         let close = #""DETECTIVEWINE_AUTO_CLOSE_LAUNCHER" = "1""#
         let registryMarker = #""DetectiveWine_CEF"=dword:00000001"#
@@ -244,6 +267,8 @@ struct OptionsTest {
         let restoredShortcut = try String(contentsOf: shortcut, encoding: .utf8)
         let browserLog = try String(contentsOf: folder.appendingPathComponent("browser.log"), encoding: .utf8)
         assert(restored == armConfig + extra.replacingOccurrences(of: "\n", with: "\r\n"))
+        let restoredLink = try Data(contentsOf: windowsShortcut)
+        assert(restoredLink == originalLink)
         assert(restoredShortcut == "#!/bin/sh\n" + command)
         assert(browserLog.hasSuffix("restore-browser\nrestore-browser\n"))
         try (armConfig + cef + "\r\n").write(to: bottle.configuration, atomically: true, encoding: .utf8)

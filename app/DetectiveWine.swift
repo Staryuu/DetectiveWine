@@ -280,7 +280,7 @@ struct PatchWindow: View {
         model.hasPatch = configuration != nil || hasLegacyShortcut || installedOptions != PatchOptions()
         if settingsOnly {
             let shortcutReady = !model.options.autoCloseLauncher ||
-                (try? String(contentsOf: bottle.folder.appendingPathComponent(PatchStore.shortcutPath), encoding: .utf8))?.contains(PatchStore.closeMarker) == true
+                PatchStore.managedLink(bottle) != nil
             model.patchIsCurrent = model.hasPatch && shortcutReady && configuration == nil && !hasLegacyShortcut &&
                 installedOptions == model.options && bottle.supports(bottle.crossover)
             return

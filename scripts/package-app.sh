@@ -26,7 +26,7 @@ xcrun swiftc -module-cache-path "$root/build/module-cache" -O -target arm64-appl
     -o "$built_app/Contents/MacOS/DetectiveWine"
 x86_64-w64-mingw32-gcc -Os -s -Wall "$root/app/GPUInfo.c" -o "$built_app/Contents/Resources/GPUInfo.exe" -ldxgi
 # Auto Close shortcuts use the helper's content hash, so omit the build timestamp.
-x86_64-w64-mingw32-gcc -Os -s -Wall -mwindows -Wl,--no-insert-timestamp "$root/app/PreviewOptions.c" -o "$built_app/Contents/Resources/PreviewOptions.exe"
+x86_64-w64-mingw32-gcc -Os -s -Wall -mwindows -Wl,--no-insert-timestamp "$root/app/PreviewOptions.c" -o "$built_app/Contents/Resources/PreviewOptions.exe" -lole32 -luuid
 cp "$root/app/Info.plist" "$built_app/Contents/Info.plist"
 if [[ -n "${DETECTIVEWINE_VERSION:-}" ]]; then
     plutil -replace CFBundleShortVersionString -string "$DETECTIVEWINE_VERSION" "$built_app/Contents/Info.plist"
